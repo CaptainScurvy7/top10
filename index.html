@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Top 10</title>
+<meta name="claude:search" content="A daily top 10 list guessing game. Pick a category, then name the entries on today's list before three strikes. Colorful, minimal game show look with a shareable result.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#171446;--card:#25206a;--text:#fff;--dim:#b9b5e8;--gold:#ffc933;--pink:#ff4f8b;--teal:#19d3b5;--blue:#3fa9ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,sans-serif;min-height:100vh}
+main{max-width:520px;margin:0 auto;padding:20px 16px 40px}
+button,input{font:inherit}
+button{cursor:pointer;border:0;border-radius:12px;padding:12px 16px;font-weight:700}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+h1{margin:0;font-size:28px;font-weight:900}
+h1 span{color:var(--gold)}
+.ghost{background:var(--card);color:var(--text)}
+#cats{display:grid;gap:14px}
+.cat{display:flex;justify-content:space-between;align-items:center;text-align:left;padding:26px 20px;font-size:22px;color:#171446;box-shadow:0 5px 0 rgba(0,0,0,.35)}
+.cat:active{transform:translateY(3px);box-shadow:0 2px 0 rgba(0,0,0,.35)}
+.cat small{font-size:14px}
+h2{margin:0 0 4px;font-size:22px}
+#desc{margin:0 0 14px;color:var(--dim)}
+#strikes{display:flex;gap:8px;margin-bottom:12px}
+.x{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--card);color:#5a54a8;font-weight:900}
+.x.on{background:var(--pink);color:#fff}
+form{display:flex;gap:8px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:1}
+#guess{flex:1;min-width:0;border-radius:12px;border:2px solid var(--blue);background:#fff;color:#171446;padding:10px 12px}
+form button,#share{background:var(--gold);color:#171446}
+#msg{min-height:22px;margin:2px 0 8px;font-weight:700}
+ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+li{display:flex;gap:12px;align-items:center;background:var(--card);border-radius:12px;padding:10px 12px;min-height:50px}
+li b{width:30px;height:30px;flex:none;border-radius:8px;background:var(--blue);color:#171446;display:grid;place-items:center}
+li.hit{background:var(--teal);color:#171446;font-weight:700;animation:flip .45s}
+li.hit b{background:#fff}
+li.miss{background:transparent;border:2px dashed var(--pink)}
+@keyframes flip{from{transform:rotateX(90deg)}}
+.actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+#note{color:var(--dim);font-size:13px;margin-top:28px;text-align:center}
+</style>
+<main>
+  <header>
+    <h1>Top <span>10</span></h1>
+    <button id="back" class="ghost" hidden>Categories</button>
+  </header>
+  <section id="home"><div id="cats"></div></section>
+  <section id="game" hidden>
+    <h2 id="title"></h2>
+    <p id="desc"></p>
+    <div id="strikes"></div>
+    <form id="form">
+      <input id="guess" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Your guess" aria-label="Your guess">
+      <button>Guess</button>
+    </form>
+    <div id="msg" aria-live="polite"></div>
+    <ol id="board"></ol>
+    <div class="actions">
+      <button id="giveup" class="ghost">Give up</button>
+      <button id="share" hidden>Copy result</button>
+    </div>
+  </section>
+  <div id="note">Sample lists</div>
+</main>
+<script>
+// To use your Google Sheet: publish each tab as CSV (File > Share > Publish to web)
+// and paste the two links here. This works when you host the file yourself.
+const LISTS_CSV_URL = "";
+const ENTRIES_CSV_URL = "";
+const MAX_STRIKES = 3;
+
+// Sample data in the same shape as the sheet. "aliases" is optional, separated by |.
+let LISTS = [
+  {list_id:"1",category:"Geography",title:"Top 10 US states by population",description:"Based on recent Census estimates"},
+  {list_id:"2",category:"Geography",title:"Top 10 largest countries by area",description:"Total area, including water"},
+  {list_id:"3",category:"History",title:"The first 10 US presidents",description:"In order of taking office"},
+  {list_id:"4",category:"Science",title:"The first 10 chemical elements",description:"By atomic number"}
+];
+function rows(id, names){ return names.map((n,i)=>{const [answer,...a]=n.split("|");return {list_id:id,rank:String(i+1),answer,aliases:a.join("|")};}); }
+let ENTRIES = [
+  ...rows("1",["California|CA","Texas|TX","Florida|FL","New York|NY","Pennsylvania|PA","Illinois|IL","Ohio|OH","Georgia|GA","North Carolina|NC","Michigan|MI"]),
+  ...rows("2",["Russia","Canada","United States|USA|US|America","China","Brazil","Australia","India","Argentina","Kazakhstan","Algeria"]),
+  ...rows("3",["George Washington|Washington","John Adams|Adams","Thomas Jefferson|Jefferson","James Madison|Madison","James Monroe|Monroe","John Quincy Adams|Quincy Adams|Adams","Andrew Jackson|Jackson","Martin Van Buren|Van Buren","William Henry Harrison|William Harrison|Harrison","John Tyler|Tyler"]),
+  ...rows("4",["Hydrogen|H","Helium|He","Lithium|Li","Beryllium|Be","Boron|B","Carbon|C","Nitrogen|N","Oxygen|O","Fluorine|F","Neon|Ne"])
+];
+
+const $ = id => document.getElementById(id);
+const COLORS = ["var(--gold)","var(--teal)","var(--pink)","var(--blue)","#b98cff","#ff914d"];
+const norm = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/&/g,"and").replace(/^the /,"").replace(/[^a-z0-9]/g,"");
+
+// true if a and b differ by at most one added, dropped or changed letter, or one swapped pair
+function close(a,b){
+  if(Math.abs(a.length-b.length)>1) return false;
+  let i=0; while(i<a.length && a[i]===b[i]) i++;
+  return a.slice(i+1)===b.slice(i+1) || a.slice(i)===b.slice(i+1) || a.slice(i+1)===b.slice(i)
+    || (a[i]===b[i+1] && a[i+1]===b[i] && a.slice(i+2)===b.slice(i+2));
+}
+// Exact matches win over typo matches; unfilled answers win over filled ones.
+function findMatch(guess, entries, found){
+  const g = norm(guess);
+  const names = e => [e.answer, ...(e.aliases||"").split("|")].map(norm).filter(Boolean);
+  const exact = entries.filter(e=>names(e).includes(g));
+  const hits = exact.length ? exact : entries.filter(e=>names(e).some(n=>n.length>=5 && close(g,n)));
+  return hits.find(e=>!found.includes(e.rank)) || hits[0];
+}
+
+const today = () => { const d=new Date(); return [d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,"0")).join("-"); };
+// Each category steps through its lists, one per day, before repeating.
+function dailyList(category, date){
+  const pool = LISTS.filter(l=>l.category===category);
+  const day = Math.floor(Date.parse(date+"T00:00:00Z")/864e5);
+  const offset = [...category].reduce((s,c)=>s+c.charCodeAt(0),0);
+  return pool[(day+offset)%pool.length];
+}
+
+const memory = {};
+const keyFor = l => "top10:"+today()+":"+l.list_id;
+function load(k){ try{ return JSON.parse(localStorage.getItem(k)) || memory[k]; }catch(e){ return memory[k]; } }
+function save(){ const k=keyFor(list); memory[k]=state; try{ localStorage.setItem(k,JSON.stringify(state)); }catch(e){} }
+
+let list, state;
+const entries = () => ENTRIES.filter(e=>e.list_id===list.list_id).sort((a,b)=>a.rank-b.rank);
+const isOver = () => state.over || state.strikes>=MAX_STRIKES || state.found.length===entries().length;
+
+function home(){
+  list = null;
+  $("home").hidden=false; $("game").hidden=true; $("back").hidden=true;
+  $("cats").replaceChildren(...[...new Set(LISTS.map(l=>l.category))].map((c,i)=>{
+    const b=document.createElement("button"); b.className="cat"; b.style.background=COLORS[i%COLORS.length];
+    const l=dailyList(c,today()), s=load(keyFor(l));
+    const name=document.createElement("span"), tag=document.createElement("small");
+    name.textContent=c; tag.textContent=s ? s.found.length+"/"+ENTRIES.filter(e=>e.list_id===l.list_id).length : "";
+    b.append(name,tag); b.onclick=()=>open(l); return b;
+  }));
+}
+function open(l){
+  list=l; state=load(keyFor(l)) || {found:[],strikes:0,wrong:[],over:false};
+  $("home").hidden=true; $("game").hidden=false; $("back").hidden=false;
+  $("title").textContent=l.title; $("desc").textContent=l.description; $("msg").textContent=""; $("guess").value="";
+  render();
+}
+function render(){
+  const all=entries(), over=isOver();
+  $("strikes").replaceChildren(...Array.from({length:MAX_STRIKES},(_,i)=>{
+    const d=document.createElement("div"); d.className="x"+(i<state.strikes?" on":""); d.textContent="✕"; return d;
+  }));
+  $("board").replaceChildren(...all.map(e=>{
+    const li=document.createElement("li"), n=document.createElement("b"), t=document.createElement("span");
+    const got=state.found.includes(e.rank);
+    n.textContent=e.rank; t.textContent=got||over ? e.answer : "";
+    li.className=got?"hit":over?"miss":""; li.append(n,t); return li;
+  }));
+  $("form").hidden=over; $("giveup").hidden=over; $("share").hidden=!over;
+  if(over) $("msg").textContent="You got "+state.found.length+" of "+all.length+".";
+}
+$("form").onsubmit = ev => {
+  ev.preventDefault();
+  const raw=$("guess").value.trim(), g=norm(raw);
+  if(!g || isOver()) return;
+  const m=findMatch(raw, entries(), state.found);
+  let msg;
+  if(m && !state.found.includes(m.rank)){ state.found.push(m.rank); msg="✓ "+m.answer+" is #"+m.rank; }
+  else if(m || state.wrong.includes(g)) msg="Already guessed";
+  else { state.wrong.push(g); state.strikes++; msg="✕ "+raw+" is not on the list"; }
+  $("guess").value=""; save(); $("msg").textContent=msg; render();
+};
+$("giveup").onclick = () => { state.over=true; save(); render(); };
+$("back").onclick = home;
+$("share").onclick = () => {
+  const grid=entries().map(e=>state.found.includes(e.rank)?"🟩":"⬛").join("");
+  const text="Top 10 · "+list.category+" · "+today()+"\n"+grid+"\n"+state.found.length+"/"+entries().length+", strikes: "+state.strikes;
+  const fail=()=>{ $("msg").textContent=text; };
+  try{ navigator.clipboard.writeText(text).then(()=>{ $("msg").textContent="Copied"; }, fail); }catch(e){ fail(); }
+};
+
+function parseCSV(text){
+  const out=[[]]; let cell="", q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){ if(c==='"'){ if(text[i+1]==='"'){ cell+='"'; i++; } else q=false; } else cell+=c; }
+    else if(c==='"') q=true;
+    else if(c===','){ out.at(-1).push(cell); cell=""; }
+    else if(c==='\n'){ out.at(-1).push(cell); cell=""; out.push([]); }
+    else if(c!=='\r') cell+=c;
+  }
+  out.at(-1).push(cell);
+  const [head,...body]=out.filter(r=>r.some(v=>v.trim()));
+  const keys=head.map(h=>h.trim().toLowerCase().replace(/^list[ _]title$/,"title").replace(/ /g,"_"));
+  return body.map(r=>Object.fromEntries(keys.map((k,i)=>[k,(r[i]||"").trim()])));
+}
+async function start(){
+  if(LISTS_CSV_URL && ENTRIES_CSV_URL){
+    try{
+      const get = async u => { const r=await fetch(u); if(!r.ok) throw 0; return parseCSV(await r.text()); };
+      [LISTS,ENTRIES]=await Promise.all([get(LISTS_CSV_URL),get(ENTRIES_CSV_URL)]);
+      $("note").hidden=true;
+    }catch(e){ $("note").textContent="Couldn't load the sheet. Showing sample lists."; }
+  }
+  home();
+}
+start();
+</script>
+</body>
+</html>

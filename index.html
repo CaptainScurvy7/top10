@@ -17,9 +17,9 @@ function rows(id,names){return names.map((n,i)=>{const [answer,...a]=n.split("|"
 let ENTRIES=[...rows("1",["California|CA","Texas|TX","Florida|FL","New York|NY","Pennsylvania|PA","Illinois|IL","Ohio|OH","Georgia|GA","North Carolina|NC","Michigan|MI"]),...rows("2",["Russia","Canada","United States|USA|US|America","China","Brazil","Australia","India","Argentina","Kazakhstan","Algeria"]),...rows("3",["George Washington|Washington","John Adams|Adams","Thomas Jefferson|Jefferson","James Madison|Madison","James Monroe|Monroe","John Quincy Adams|Quincy Adams|Adams","Andrew Jackson|Jackson","Martin Van Buren|Van Buren","William Henry Harrison|William Harrison|Harrison","John Tyler|Tyler"]),...rows("4",["Hydrogen|H","Helium|He","Lithium|Li","Beryllium|Be","Boron|B","Carbon|C","Nitrogen|N","Oxygen|O","Fluorine|F","Neon|Ne"])];
 const $=id=>document.getElementById(id),COLORS=["#6331FB","#88F9C0","#aaa0ff","#53cfa0"],norm=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/&/g,"and").replace(/^the /,"").replace(/[^a-z0-9]/g,"");
 // Words that can be left off ("Vatican" for "Vatican City").
-const FILLER = new Set("the of city state republic national park mount lake river island islands".split(" "));
+const FILLER = new Set("the of city state republic national park mount lake river island islands classic sugar".split(" "));
 // Words that change which thing is meant, so they can't be left off ("Virginia" is not "West Virginia").
-const QUALIFIERS = new Set("new north south east west northern southern eastern western central upper lower little equatorial".split(" "));
+const QUALIFIERS = new Set("new north south east west northern southern eastern western central upper lower little equatorial diet zero cherry vanilla light".split(" "));
 // Too general to count as an answer on their own.
 const GENERIC = new Set([...FILLER, ...QUALIFIERS, ..."saint san santa los las fort port united states kingdom great grand tower bridge sea ocean world museum university sr jr".split(" ")]);
 const words = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/&/g," and ").replace(/['’.]/g,"")
@@ -99,10 +99,13 @@ function acronymsFor(list, entries){
   return ACRONYMS.filter(r=>ok.get(r.type.toLowerCase()));
 }
 
+// Common nicknames, checked alongside what was typed.
+const NICKNAMES = {coke:"coca cola"};
 function findMatch(guess, entries, found, acronyms=[]){
   const g=words(guess), joined=g.join("");
   if(!joined) return;
-  const tests=[n=>n.join("")===joined, n=>typo(g,n), n=>partial(g,n)];
+  const full=words(g.map(w=>NICKNAMES[w]||w).join(" ")), forms=full.join("")===joined ? [g] : [g,full];
+  const tests=[n=>forms.some(f=>n.join("")===f.join("")), n=>forms.some(f=>typo(f,n)), n=>forms.some(f=>partial(f,n))];
   const coded=acronyms.filter(r=>words(r.acronym).join("")===joined);
   for(let t=0;t<tests.length;t++){
     // A known acronym ranks just below an exact answer, above typos.

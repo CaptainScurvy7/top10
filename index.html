@@ -16,8 +16,60 @@ let LISTS=[{list_id:"1",category:"Geography",title:"Top 10 US states by populati
 function rows(id,names){return names.map((n,i)=>{const [answer,...a]=n.split("|");return {list_id:id,rank:String(i+1),answer,aliases:a.join("|")}})}
 let ENTRIES=[...rows("1",["California|CA","Texas|TX","Florida|FL","New York|NY","Pennsylvania|PA","Illinois|IL","Ohio|OH","Georgia|GA","North Carolina|NC","Michigan|MI"]),...rows("2",["Russia","Canada","United States|USA|US|America","China","Brazil","Australia","India","Argentina","Kazakhstan","Algeria"]),...rows("3",["George Washington|Washington","John Adams|Adams","Thomas Jefferson|Jefferson","James Madison|Madison","James Monroe|Monroe","John Quincy Adams|Quincy Adams|Adams","Andrew Jackson|Jackson","Martin Van Buren|Van Buren","William Henry Harrison|William Harrison|Harrison","John Tyler|Tyler"]),...rows("4",["Hydrogen|H","Helium|He","Lithium|Li","Beryllium|Be","Boron|B","Carbon|C","Nitrogen|N","Oxygen|O","Fluorine|F","Neon|Ne"])];
 const $=id=>document.getElementById(id),COLORS=["#6331FB","#88F9C0","#aaa0ff","#53cfa0"],norm=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/&/g,"and").replace(/^the /,"").replace(/[^a-z0-9]/g,"");
-function close(a,b){if(Math.abs(a.length-b.length)>1)return false;let i=0;while(i<a.length&&a[i]===b[i])i++;return a.slice(i+1)===b.slice(i+1)||a.slice(i)===b.slice(i+1)||a.slice(i+1)===b.slice(i)||(a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2))}
-function findMatch(guess,all,found){const g=norm(guess),names=e=>{const short=e.answer.replace(/\(.*?\)/g,"").trim();return [e.answer,short,short.split(",")[0],short.replace(/^(mount|mt\.?|lake) /i,""),...(e.aliases||"").split("|")].map(norm).filter(Boolean)},exact=all.filter(e=>names(e).includes(g)),hits=exact.length?exact:all.filter(e=>names(e).some(n=>n.length>=5&&close(g,n)));return hits.find(e=>!found.includes(e.rank))||hits[0]}
+// Words that can be left off ("Vatican" for "Vatican City").
+const FILLER = new Set("the of city state republic national park mount lake river island islands".split(" "));
+// Words that change which thing is meant, so they can't be left off ("Virginia" is not "West Virginia").
+const QUALIFIERS = new Set("new north south east west northern southern eastern western central upper lower little equatorial".split(" "));
+// Too general to count as an answer on their own.
+const GENERIC = new Set([...FILLER, ...QUALIFIERS, ..."saint san santa los las fort port united states kingdom great grand tower bridge sea ocean world museum university sr jr".split(" ")]);
+const words = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/&/g," and ").replace(/['’.]/g,"")
+  .replace(/[^a-z0-9]+/g," ").trim().split(" ").map(w=>w==="st"?"saint":w==="mt"?"mount":w).filter((w,i)=>!(i===0 && w==="the"));
+
+// Number of added, dropped, changed or swapped letters between two strings.
+function edits(a,b){
+  const d=[...Array(a.length+1)].map((_,i)=>[i,...Array(b.length).fill(0)]);
+  for(let j=0;j<=b.length;j++) d[0][j]=j;
+  for(let i=1;i<=a.length;i++) for(let j=1;j<=b.length;j++){
+    d[i][j]=Math.min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+    if(i>1 && j>1 && a[i-1]===b[j-2] && a[i-2]===b[j-1]) d[i][j]=Math.min(d[i][j], d[i-2][j-2]+1);
+  }
+  return d[a.length][b.length];
+}
+// Typos allowed per word: none in short words or numbers, one in most, two in long ones.
+function typo(g,n){
+  if(g.length!==n.length){ g=[g.join("")]; n=[n.join("")]; }
+  let total=0;
+  return g.every((w,i)=>{
+    if(w===n[i]) return true;
+    if(/\d/.test(w+n[i]) || n[i].length<5) return false;
+    const e=edits(w,n[i]); total+=e;
+    return e<=(n[i].length>=10?2:1);
+  }) && total<=2;
+}
+// Leaving words off: filler at either end, or first names ("Jordan" for "Michael Jordan").
+function partial(g,n){
+  const k=g.length, extra=n.length-k;
+  if(extra<1 || g.every(w=>GENERIC.has(w)) || g.join("").length<4) return false;
+  const front=n.slice(0,extra), back=n.slice(k);
+  if(typo(g,n.slice(0,k))) return back.every(w=>FILLER.has(w));
+  return typo(g,n.slice(extra)) && !front.some(w=>QUALIFIERS.has(w));
+}
+function names(e){
+  const short=e.answer.replace(/\(.*?\)/g,"").trim();
+  return [e.answer, short, short.split(",")[0], ...(e.aliases||"").split("|")].map(words).filter(n=>n.join(""));
+}
+// Exact beats typo beats partial. Returns {vague:true} if a partial guess fits several answers.
+function findMatch(guess, entries, found){
+  const g=words(guess), joined=g.join("");
+  if(!joined) return;
+  const tests=[n=>n.join("")===joined, n=>typo(g,n), n=>partial(g,n)];
+  for(let t=0;t<tests.length;t++){
+    const hits=entries.filter(e=>names(e).some(tests[t]));
+    const open=hits.filter(e=>!found.includes(e.rank));
+    if(t===2 && open.length>1) return {vague:true};
+    if(hits.length) return open[0]||hits[0];
+  }
+}
 function rankLabel(entry){const m=String(entry.rank??"").match(/\d+/);return m?String(Number(m[0])):String(entries().indexOf(entry)+1)}
 const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()),hash=s=>[...s].reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0,2166136261);function dailyList(date){const order=[...LISTS].sort((a,b)=>hash(a.list_id)-hash(b.list_id));return order[Math.floor(Date.parse(date+"T00:00:00Z")/864e5)%order.length]}
 const memory={},keyFor=(l,date)=>"top10:daily:"+date+":"+l.list_id;function load(k){try{return JSON.parse(localStorage.getItem(k))||memory[k]}catch(e){return memory[k]}}function store(k,v){memory[k]=v;try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}function save(){if(daily)store(keyFor(list,daily),state)}
@@ -30,7 +82,7 @@ const finishTime=()=>{if(isOver()&&!state.seconds){state.seconds=Math.max(1,Math
 async function leaderboard(entry){if(!LEADERBOARD_URL||!live){$("nameform").hidden=true;$("lmsg").textContent="The leaderboard isn't set up yet.";return}const date=daily,id=list.list_id;$("nameform").hidden=!!state.posted;$("post").disabled=!!entry;$("lmsg").textContent="Loading…";try{const r=entry?await fetch(LEADERBOARD_URL,{method:"POST",body:JSON.stringify(entry)}):await fetch(LEADERBOARD_URL+"?date="+date+"&list_id="+encodeURIComponent(id)),data=await r.json();if(!data.scores)throw 0;if(entry){state.posted=entry.name;store(keyFor({list_id:id},date),state)}if(!list||list.list_id!==id||daily!==date)return;$("nameform").hidden=!!state.posted;$("lmsg").textContent=data.scores.length?"":"No scores yet.";$("rows").replaceChildren(...data.scores.map((x,i)=>{const li=document.createElement("li"),n=document.createElement("b"),who=document.createElement("span"),sc=document.createElement("span");n.textContent=i+1;who.textContent=x.name;sc.style.flex="none";sc.textContent=x.found+" found · "+Math.floor(x.seconds/60)+":"+String(x.seconds%60).padStart(2,"0");if(x.name===state.posted)li.className="me";li.append(n,who,sc);return li}))}catch(e){$("lmsg").textContent="Couldn't reach the leaderboard."}$("post").disabled=false}
 function playerId(){let id=load("top10:player");if(!id){id=Math.random().toString(36).slice(2)+Date.now().toString(36);store("top10:player",id)}return id}
 function render(){const all=entries(),over=isOver();$("strikes").replaceChildren(...Array.from({length:MAX_STRIKES},(_,i)=>{const d=document.createElement("div");d.className="x"+(i<state.strikes?" on":"");d.textContent="✕";return d}));$("board").replaceChildren(...all.map(e=>{const li=document.createElement("li"),n=document.createElement("b"),t=document.createElement("span"),got=state.found.includes(e.rank);n.textContent=rankLabel(e);t.className="answer";t.textContent=got||over?e.answer:"";if(got||over)if(e.value){const v=document.createElement("span");v.className="reference-value";v.textContent=e.value;li.append(n,t,v)}else li.append(n,t);else li.append(n,t);li.className=got?"hit":over?"miss":"";return li}));$("form").hidden=over;$("giveup").hidden=over;$("share").hidden=!over;$("again").hidden=!!daily;$("leaders").hidden=!(daily&&over);if(over)$("msg").textContent="You got "+state.found.length+" of "+all.length+"."}
-$("form").onsubmit=ev=>{ev.preventDefault();const raw=$("guess").value.trim(),g=norm(raw);if(!g||isOver())return;const m=findMatch(raw,entries(),state.found);let msg;if(m&&!state.found.includes(m.rank)){state.found.push(m.rank);msg="✓ "+m.answer+" is #"+rankLabel(m)}else if(m||state.wrong.includes(g))msg="Already guessed";else{state.wrong.push(g);state.strikes++;msg="✕ "+raw+" is not on the list"}$("guess").value="";save();$("msg").textContent=msg;render();if(isOver()){finishTime();if(daily)leaderboard()}};
+$("form").onsubmit=ev=>{ev.preventDefault();const raw=$("guess").value.trim(),g=norm(raw);if(!g||isOver())return;const m=findMatch(raw,entries(),state.found);if(m&&m.vague){$("msg").textContent="Be more specific";return}let msg;if(m&&!state.found.includes(m.rank)){state.found.push(m.rank);msg="✓ "+m.answer+" is #"+rankLabel(m)}else if(m||state.wrong.includes(g))msg="Already guessed";else{state.wrong.push(g);state.strikes++;msg="✕ "+raw+" is not on the list"}$("guess").value="";save();$("msg").textContent=msg;render();if(isOver()){finishTime();if(daily)leaderboard()}};
 $("giveup").onclick=()=>{state.over=true;save();finishTime();render();if(daily)leaderboard()};$("back").onclick=home;$("daily").onclick=()=>{const date=today();open(dailyList(date),date)};$("pick").onclick=picker;$("again").onclick=()=>playRandom(list.category);$("nameform").onsubmit=ev=>{ev.preventDefault();const name=$("name").value.trim();if(!name||$("post").disabled)return;leaderboard({date:daily,list_id:list.list_id,player:playerId(),name,found:state.found.length,strikes:state.strikes,seconds:state.seconds||1})};
 $("share").onclick=()=>{const grid=entries().map(e=>state.found.includes(e.rank)?"🟩":"⬛").join(""),text="Top 10 · "+(daily?"Daily "+daily:list.category)+"\n"+grid+"\n"+state.found.length+"/"+entries().length+", strikes: "+state.strikes,fail=()=>{$("msg").textContent=text};try{navigator.clipboard.writeText(text).then(()=>{$("msg").textContent="Copied"},fail)}catch(e){fail()}};
 function parseCSV(text){const out=[[]];let cell="",q=false;for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++}else q=false}else cell+=c}else if(c==='"')q=true;else if(c===","){out.at(-1).push(cell);cell=""}else if(c==='\n'){out.at(-1).push(cell);cell="";out.push([])}else if(c!=='\r')cell+=c}out.at(-1).push(cell);const [head,...body]=out.filter(r=>r.some(v=>v.trim())),keys=head.map(h=>h.trim().toLowerCase().replace(/^list[ _]title$/,"title").replace(/ /g,"_"));return body.map(r=>Object.fromEntries(keys.map((k,i)=>[k,(r[i]||"").trim()]))) }

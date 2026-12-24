@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Top 10</title>
-<meta name="claude:search" content="A daily top 10 list guessing game. Pick a category, then name the entries on today's list before three strikes. Colorful, minimal game show look with a shareable result.">
+<meta name="claude:search" content="A top 10 list guessing game with a daily board, a leaderboard and free play by category. Name the entries on a list before three strikes. Colorful, minimal game show look with a shareable result.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 :root{--bg:#171446;--card:#25206a;--text:#fff;--dim:#b9b5e8;--gold:#ffc933;--pink:#ff4f8b;--teal:#19d3b5;--blue:#3fa9ff}
@@ -22,7 +22,7 @@ header{display:flex;justify-content:space-between;align-items:center;margin-bott
 h1{margin:0;font-size:28px;font-weight:900}
 h1 span{color:var(--gold)}
 .ghost{background:var(--card);color:var(--text)}
-#cats{display:grid;gap:14px}
+#modes,#cats{display:grid;gap:14px}
 .cat{display:flex;justify-content:space-between;align-items:center;text-align:left;padding:26px 20px;font-size:22px;color:#171446;box-shadow:0 5px 0 rgba(0,0,0,.35)}
 .cat:active{transform:translateY(3px);box-shadow:0 2px 0 rgba(0,0,0,.35)}
 .cat small{font-size:14px}
@@ -32,7 +32,7 @@ h2{margin:0 0 4px;font-size:22px}
 .x{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--card);color:#5a54a8;font-weight:900}
 .x.on{background:var(--pink);color:#fff}
 form{display:flex;gap:8px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:1}
-#guess{flex:1;min-width:0;border-radius:12px;border:2px solid var(--blue);background:#fff;color:#171446;padding:10px 12px}
+#guess,#name{flex:1;min-width:0;border-radius:12px;border:2px solid var(--blue);background:#fff;color:#171446;padding:10px 12px}
 form button,#share{background:var(--gold);color:#171446}
 #msg{min-height:22px;margin:2px 0 8px;font-weight:700}
 ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}
@@ -43,14 +43,26 @@ li.hit b{background:#fff}
 li.miss{background:transparent;border:2px dashed var(--pink)}
 @keyframes flip{from{transform:rotateX(90deg)}}
 .actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+#leaders{margin-top:24px}
+#leaders h3{margin:0 0 10px}
+#nameform{position:static}
+#rows li{min-height:0}
+#rows span{flex:1;overflow-wrap:anywhere}
+#rows li.me{outline:3px solid var(--gold)}
 #note{color:var(--dim);font-size:13px;margin-top:28px;text-align:center}
 </style>
 <main>
   <header>
     <h1>Top <span>10</span></h1>
-    <button id="back" class="ghost" hidden>Categories</button>
+    <button id="back" class="ghost" hidden>Home</button>
   </header>
-  <section id="home"><div id="cats"></div></section>
+  <section id="home">
+    <div id="modes" hidden>
+      <button id="daily" class="cat" style="background:var(--gold)"><span>Daily board</span><small id="dailytag"></small></button>
+      <button id="pick" class="cat" style="background:var(--teal)"><span>Pick a category</span></button>
+    </div>
+  </section>
+  <section id="picker" hidden><div id="cats"></div></section>
   <section id="game" hidden>
     <h2 id="title"></h2>
     <p id="desc"></p>
@@ -64,6 +76,16 @@ li.miss{background:transparent;border:2px dashed var(--pink)}
     <div class="actions">
       <button id="giveup" class="ghost">Give up</button>
       <button id="share" hidden>Copy result</button>
+      <button id="again" class="ghost" hidden>Another list</button>
+    </div>
+    <div id="leaders" hidden>
+      <h3>Today's leaderboard</h3>
+      <form id="nameform">
+        <input id="name" maxlength="20" placeholder="Your name" aria-label="Your name">
+        <button id="post">Post score</button>
+      </form>
+      <div id="lmsg" aria-live="polite"></div>
+      <ol id="rows"></ol>
     </div>
   </section>
   <div id="note">Loading lists…</div>
@@ -74,6 +96,8 @@ const SHEET = "https://docs.google.com/spreadsheets/d/12d0cyXpGbHZCOFUyVwG7JbD7k
 const LISTS_CSV_URL = SHEET+"Lists";
 const ENTRIES_CSV_URL = SHEET+"Entries";
 const MAX_STRIKES = 3;
+// Paste your Apps Script web app link here to turn on the leaderboard (see leaderboard.gs).
+const LEADERBOARD_URL = "";
 
 // Sample data in the same shape as the sheet. "aliases" is optional, separated by |.
 let LISTS = [
@@ -113,40 +137,92 @@ function findMatch(guess, entries, found){
   return hits.find(e=>!found.includes(e.rank)) || hits[0];
 }
 
-const today = () => { const d=new Date(); return [d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,"0")).join("-"); };
-// Each category steps through its lists, one per day, before repeating.
-function dailyList(category, date){
-  const pool = LISTS.filter(l=>l.category===category);
-  const day = Math.floor(Date.parse(date+"T00:00:00Z")/864e5);
-  const offset = [...category].reduce((s,c)=>s+c.charCodeAt(0),0);
-  return pool[(day+offset)%pool.length];
+const today = () => new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+// Everyone switches boards at midnight Eastern, wherever they are.
+const hash = s => [...s].reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0, 2166136261);
+// A shuffled order of every list, one per day, so none repeats until all have been used.
+function dailyList(date){
+  const order=[...LISTS].sort((a,b)=>hash(a.list_id)-hash(b.list_id));
+  return order[Math.floor(Date.parse(date+"T00:00:00Z")/864e5)%order.length];
 }
 
 const memory = {};
-const keyFor = l => "top10:"+today()+":"+l.list_id;
+const keyFor = (l,date) => "top10:daily:"+date+":"+l.list_id;
 function load(k){ try{ return JSON.parse(localStorage.getItem(k)) || memory[k]; }catch(e){ return memory[k]; } }
-function save(){ const k=keyFor(list); memory[k]=state; try{ localStorage.setItem(k,JSON.stringify(state)); }catch(e){} }
+function store(k,v){ memory[k]=v; try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+// Only the daily board is saved. Free play starts fresh each time.
+function save(){ if(daily) store(keyFor(list,daily),state); }
 
-let list, state;
+let list, state, daily, live=false;
+const lastFree = {};
 const entries = () => ENTRIES.filter(e=>e.list_id===list.list_id).sort((a,b)=>a.rank-b.rank);
 const isOver = () => state.over || state.strikes>=MAX_STRIKES || state.found.length===entries().length;
 
+function show(view){
+  for(const v of ["home","picker","game"]) $(v).hidden = v!==view;
+  $("back").hidden = view==="home";
+}
 function home(){
-  list = null;
-  $("home").hidden=false; $("game").hidden=true; $("back").hidden=true;
+  list=null; daily=null;
+  const date=today(), l=dailyList(date), s=load(keyFor(l,date));
+  $("dailytag").textContent = s ? s.found.length+"/"+ENTRIES.filter(e=>e.list_id===l.list_id).length : "";
+  show("home");
+}
+function picker(){
   $("cats").replaceChildren(...[...new Set(LISTS.map(l=>l.category))].map((c,i)=>{
     const b=document.createElement("button"); b.className="cat"; b.style.background=COLORS[i%COLORS.length];
-    const l=dailyList(c,today()), s=load(keyFor(l));
-    const name=document.createElement("span"), tag=document.createElement("small");
-    name.textContent=c; tag.textContent=s ? s.found.length+"/"+ENTRIES.filter(e=>e.list_id===l.list_id).length : "";
-    b.append(name,tag); b.onclick=()=>open(l); return b;
+    b.textContent=c; b.onclick=()=>playRandom(c); return b;
   }));
+  show("picker");
 }
-function open(l){
-  list=l; state=load(keyFor(l)) || {found:[],strikes:0,wrong:[],over:false};
-  $("home").hidden=true; $("game").hidden=false; $("back").hidden=false;
+// A random list from the category, skipping the last one played and today's daily board.
+function playRandom(category){
+  const all=LISTS.filter(l=>l.category===category), d=dailyList(today()).list_id;
+  let pool=all.filter(l=>l.list_id!==d && l.list_id!==lastFree[category]);
+  if(!pool.length) pool=all;
+  const l=pool[Math.floor(Math.random()*pool.length)];
+  lastFree[category]=l.list_id; open(l,null);
+}
+function open(l,date){
+  list=l; daily=date;
+  state=(date && load(keyFor(l,date))) || {found:[],strikes:0,wrong:[],over:false,start:Date.now()};
+  save(); show("game");
   $("title").textContent=l.title; $("desc").textContent=l.description; $("msg").textContent=""; $("guess").value="";
+  $("lmsg").textContent=""; $("rows").replaceChildren();
   render();
+  if(daily && isOver()) leaderboard();
+}
+const finishTime = () => { if(isOver() && !state.seconds){ state.seconds=Math.max(1,Math.round((Date.now()-state.start)/1000)); save(); } };
+
+async function leaderboard(entry){
+  if(!LEADERBOARD_URL || !live){ $("nameform").hidden=true; $("lmsg").textContent="The leaderboard isn't set up yet."; return; }
+  const date=daily, id=list.list_id;
+  $("nameform").hidden=!!state.posted; $("post").disabled=!!entry;
+  $("lmsg").textContent="Loading…";
+  try{
+    const r = entry
+      ? await fetch(LEADERBOARD_URL,{method:"POST",body:JSON.stringify(entry)})
+      : await fetch(LEADERBOARD_URL+"?date="+date+"&list_id="+encodeURIComponent(id));
+    const data=await r.json();
+    if(!data.scores) throw 0;
+    if(entry){ state.posted=entry.name; store(keyFor({list_id:id},date),state); }
+    if(!list || list.list_id!==id || daily!==date) return;
+    $("nameform").hidden=!!state.posted;
+    $("lmsg").textContent=data.scores.length ? "" : "No scores yet.";
+    $("rows").replaceChildren(...data.scores.map((x,i)=>{
+      const li=document.createElement("li"), n=document.createElement("b"), who=document.createElement("span"), sc=document.createElement("span");
+      n.textContent=i+1; who.textContent=x.name; sc.style.flex="none";
+      sc.textContent=x.found+" found · "+Math.floor(x.seconds/60)+":"+String(x.seconds%60).padStart(2,"0");
+      if(x.name===state.posted) li.className="me";
+      li.append(n,who,sc); return li;
+    }));
+  }catch(e){ $("lmsg").textContent="Couldn't reach the leaderboard."; }
+  $("post").disabled=false;
+}
+function playerId(){
+  let id=load("top10:player");
+  if(!id){ id=Math.random().toString(36).slice(2)+Date.now().toString(36); store("top10:player",id); }
+  return id;
 }
 function render(){
   const all=entries(), over=isOver();
@@ -160,6 +236,7 @@ function render(){
     li.className=got?"hit":over?"miss":""; li.append(n,t); return li;
   }));
   $("form").hidden=over; $("giveup").hidden=over; $("share").hidden=!over;
+  $("again").hidden=!!daily; $("leaders").hidden=!(daily && over);
   if(over) $("msg").textContent="You got "+state.found.length+" of "+all.length+".";
 }
 $("form").onsubmit = ev => {
@@ -172,12 +249,22 @@ $("form").onsubmit = ev => {
   else if(m || state.wrong.includes(g)) msg="Already guessed";
   else { state.wrong.push(g); state.strikes++; msg="✕ "+raw+" is not on the list"; }
   $("guess").value=""; save(); $("msg").textContent=msg; render();
+  if(isOver()){ finishTime(); if(daily) leaderboard(); }
 };
-$("giveup").onclick = () => { state.over=true; save(); render(); };
+$("giveup").onclick = () => { state.over=true; save(); finishTime(); render(); if(daily) leaderboard(); };
 $("back").onclick = home;
+$("daily").onclick = () => { const date=today(); open(dailyList(date),date); };
+$("pick").onclick = picker;
+$("again").onclick = () => playRandom(list.category);
+$("nameform").onsubmit = ev => {
+  ev.preventDefault();
+  const name=$("name").value.trim();
+  if(!name || $("post").disabled) return;
+  leaderboard({date:daily,list_id:list.list_id,player:playerId(),name,found:state.found.length,strikes:state.strikes,seconds:state.seconds||1});
+};
 $("share").onclick = () => {
   const grid=entries().map(e=>state.found.includes(e.rank)?"🟩":"⬛").join("");
-  const text="Top 10 · "+list.category+" · "+today()+"\n"+grid+"\n"+state.found.length+"/"+entries().length+", strikes: "+state.strikes;
+  const text="Top 10 · "+(daily ? "Daily "+daily : list.category)+"\n"+grid+"\n"+state.found.length+"/"+entries().length+", strikes: "+state.strikes;
   const fail=()=>{ $("msg").textContent=text; };
   try{ navigator.clipboard.writeText(text).then(()=>{ $("msg").textContent="Copied"; }, fail); }catch(e){ fail(); }
 };
@@ -205,11 +292,12 @@ async function start(){
       const filled=e.map(r=>({...r,answer:r.answer||r.item||""})).filter(r=>r.answer);
       const usable=l.filter(x=>x.category && filled.some(r=>r.list_id===x.list_id));
       if(!usable.length) throw 0;
-      LISTS=usable; ENTRIES=filled;
+      LISTS=usable; ENTRIES=filled; live=true;
       $("note").hidden=true;
     }catch(e){ $("note").textContent="Couldn't load the sheet. Showing sample lists."; }
   }
   home();
+  $("modes").hidden=false;
 }
 start();
 </script>

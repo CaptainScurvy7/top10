@@ -62,11 +62,56 @@ function names(e){
   return [e.answer, short, short.split(",")[0], ...(e.aliases||"").split("|")].map(words).filter(n=>n.join(""));
 }
 // Exact beats typo beats partial. Returns {vague:true} if a partial guess fits several answers.
-function findMatch(guess, entries, found){
+// Acronyms from the "Acronyms" tab, limited to the types that suit the current list.
+let ACRONYMS = [];
+const TYPE_HINTS = {
+  "country":/countr|\bnations\b|world cup|olympic/, "territory":/territor|countr|\bstates?\b/, "us state":/\bstates?\b/,
+  "city":/\bcity\b|cities|capital|destination/, "city / territory":/\bcity\b|cities|capital|territor|countr|destination/,
+  "airport":/airport/, "bank":/\bbanks?\b/, "stock exchange":/exchange/, "sovereign fund":/sovereign|wealth fund/,
+  "company":/compan|brand|corporat|stock|market (cap|value)|retailer|chains?\b|maker/,
+  "ticker":/compan|stock|market (cap|value)/, "crypto":/crypto|bitcoin|\bcoins?\b/, "currency":/currenc/,
+  "food & drink":/food|drink|restaurant|beverage|snack|cereal|candy|soda|coffee|beer/,
+  "entertainment":/movie|film|\btv\b|\bshows?\b|song|album|artist|music|network|streaming/,
+  "gaming":/gam(e|es|ing)\b|console/, "university":/universit|college/, "library / museum":/librar|museum/,
+  "national park":/\bparks?\b/, "suffix / park":/\bparks?\b/,
+  "sports":/sport|\bteams?\b|league|\b(nba|nfl|mlb|nhl)\b|championship|super bowl|athlete|player/,
+  "health":/health|disease|medical|hospital/, "transit":/transit|subway|\bmetro\b|\brail|train/,
+  "tech / language":/tech|programming|language|software|website|\bapps?\b/
+};
+// Same name, allowing filler words such as "City" or "National Park" at the end.
+function sameName(a,b){
+  const [s,l]=a.length<=b.length ? [a,b] : [b,a];
+  return s.join("")===l.join("") || (s.every((w,i)=>w===l[i]) && l.slice(s.length).every(w=>FILLER.has(w)));
+}
+const onList=(row,e)=>names(e).some(n=>sameName(words(row.full_name),n));
+// A type applies if the list title suggests it or two or more answers are of that type.
+// An optional "acronym_types" column on the Lists tab (separated by |) overrides this.
+function acronymsFor(list, entries){
+  const title=list.title.toLowerCase().replace(/united states/g,"us");
+  const chosen=(list.acronym_types||"").toLowerCase().split("|").map(t=>t.trim()).filter(Boolean);
+  const allowed=type=>{
+    if(chosen.length) return chosen.includes(type);
+    if(TYPE_HINTS[type] && TYPE_HINTS[type].test(title)) return true;
+    const rows=ACRONYMS.filter(r=>r.type.toLowerCase()===type);
+    return entries.filter(e=>rows.some(r=>onList(r,e))).length>=2;
+  };
+  const ok=new Map([...new Set(ACRONYMS.map(r=>r.type.toLowerCase()))].map(t=>[t,allowed(t)]));
+  return ACRONYMS.filter(r=>ok.get(r.type.toLowerCase()));
+}
+
+function findMatch(guess, entries, found, acronyms=[]){
   const g=words(guess), joined=g.join("");
   if(!joined) return;
   const tests=[n=>n.join("")===joined, n=>typo(g,n), n=>partial(g,n)];
+  const coded=acronyms.filter(r=>words(r.acronym).join("")===joined);
   for(let t=0;t<tests.length;t++){
+    // A known acronym ranks just below an exact answer, above typos.
+    if(t===1 && coded.length){
+      const hits=entries.filter(e=>coded.some(r=>onList(r,e)));
+      const open=hits.filter(e=>!found.includes(e.rank));
+      if(open.length>1) return {vague:true};
+      if(hits.length) return open[0]||hits[0];
+    }
     const hits=entries.filter(e=>names(e).some(tests[t]));
     const open=hits.filter(e=>!found.includes(e.rank));
     if(t===2 && open.length>1) return {vague:true};
@@ -88,9 +133,9 @@ const finishTime=()=>{if(isOver()&&!state.seconds){state.seconds=Math.max(1,Math
 async function leaderboard(entry){if(!LEADERBOARD_URL||!live){$("nameform").hidden=true;$("lmsg").textContent="The leaderboard isn't set up yet.";return}const date=daily,id=list.list_id;$("nameform").hidden=!!state.posted;$("post").disabled=!!entry;$("lmsg").textContent="Loading…";try{const r=entry?await fetch(LEADERBOARD_URL,{method:"POST",body:JSON.stringify(entry)}):await fetch(LEADERBOARD_URL+"?date="+date+"&list_id="+encodeURIComponent(id)),data=await r.json();if(!data.scores)throw 0;if(entry){state.posted=entry.name;store(keyFor({list_id:id},date),state)}if(!list||list.list_id!==id||daily!==date)return;$("nameform").hidden=!!state.posted;$("lmsg").textContent=data.scores.length?"":"No scores yet.";$("rows").replaceChildren(...data.scores.map((x,i)=>{const li=document.createElement("li"),n=document.createElement("b"),who=document.createElement("span"),sc=document.createElement("span");n.textContent=i+1;who.textContent=x.name;sc.style.flex="none";sc.textContent=x.found+" found · "+Math.floor(x.seconds/60)+":"+String(x.seconds%60).padStart(2,"0");if(x.name===state.posted)li.className="me";li.append(n,who,sc);return li}))}catch(e){$("lmsg").textContent="Couldn't reach the leaderboard."}$("post").disabled=false}
 function playerId(){let id=load("top10:player");if(!id){id=Math.random().toString(36).slice(2)+Date.now().toString(36);store("top10:player",id)}return id}
 function render(){const all=entries(),over=isOver();$("strikes").replaceChildren(...Array.from({length:MAX_STRIKES},(_,i)=>{const d=document.createElement("div");d.className="x"+(i<state.strikes?" on":"");d.textContent="✕";return d}));$("board").replaceChildren(...all.map(e=>{const li=document.createElement("li"),n=document.createElement("b"),t=document.createElement("span"),got=state.found.includes(e.rank);n.textContent=rankLabel(e);t.className="answer";t.textContent=got||over?e.answer:"";if(got||over)if(e.value){const v=document.createElement("span");v.className="reference-value";v.textContent=e.value;li.append(n,t,v)}else li.append(n,t);else li.append(n,t);li.className=got?"hit":over?"miss":"";return li}));$("form").hidden=over;$("giveup").hidden=over;$("share").hidden=!over;$("again").hidden=!!daily;$("leaders").hidden=!(daily&&over);if(over)$("msg").textContent="You got "+state.found.length+" of "+all.length+"."}
-$("form").onsubmit=ev=>{ev.preventDefault();const raw=$("guess").value.trim(),g=norm(raw);if(!g||isOver())return;const m=findMatch(raw,entries(),state.found);if(m&&m.vague){$("msg").textContent="Be more specific";return}let msg;if(m&&!state.found.includes(m.rank)){state.found.push(m.rank);msg="✓ "+m.answer+" is #"+rankLabel(m)}else if(m||state.wrong.includes(g))msg="Already guessed";else{state.wrong.push(g);state.strikes++;msg="✕ "+raw+" is not on the list"}$("guess").value="";save();$("msg").textContent=msg;render();if(isOver()){finishTime();if(daily)leaderboard()}};
+$("form").onsubmit=ev=>{ev.preventDefault();const raw=$("guess").value.trim(),g=norm(raw);if(!g||isOver())return;const m=findMatch(raw,entries(),state.found,acronymsFor(list,entries()));if(m&&m.vague){$("msg").textContent="Be more specific";return}let msg;if(m&&!state.found.includes(m.rank)){state.found.push(m.rank);msg="✓ "+m.answer+" is #"+rankLabel(m)}else if(m||state.wrong.includes(g))msg="Already guessed";else{state.wrong.push(g);state.strikes++;msg="✕ "+raw+" is not on the list"}$("guess").value="";save();$("msg").textContent=msg;render();if(isOver()){finishTime();if(daily)leaderboard()}};
 $("giveup").onclick=()=>{state.over=true;save();finishTime();render();if(daily)leaderboard()};$("back").onclick=home;$("daily").onclick=()=>{const date=today();open(dailyList(date),date)};$("pick").onclick=picker;$("again").onclick=()=>playRandom(list.category);$("nameform").onsubmit=ev=>{ev.preventDefault();const name=$("name").value.trim();if(!name||$("post").disabled)return;leaderboard({date:daily,list_id:list.list_id,player:playerId(),name,found:state.found.length,strikes:state.strikes,seconds:state.seconds||1})};
 $("share").onclick=()=>{const grid=entries().map(e=>state.found.includes(e.rank)?"🟩":"⬛").join(""),text="Top 10 · "+(daily?"Daily "+daily:list.category)+"\n"+grid+"\n"+state.found.length+"/"+entries().length+", strikes: "+state.strikes,fail=()=>{$("msg").textContent=text};try{navigator.clipboard.writeText(text).then(()=>{$("msg").textContent="Copied"},fail)}catch(e){fail()}};
 function parseCSV(text){const out=[[]];let cell="",q=false;for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++}else q=false}else cell+=c}else if(c==='"')q=true;else if(c===","){out.at(-1).push(cell);cell=""}else if(c==='\n'){out.at(-1).push(cell);cell="";out.push([])}else if(c!=='\r')cell+=c}out.at(-1).push(cell);const [head,...body]=out.filter(r=>r.some(v=>v.trim())),keys=head.map(h=>h.trim().toLowerCase().replace(/^list[ _]title$/,"title").replace(/ /g,"_"));return body.map(r=>Object.fromEntries(keys.map((k,i)=>[k,(r[i]||"").trim()]))) }
-async function start(){try{const get=async u=>{const r=await fetch(u);if(!r.ok)throw 0;return parseCSV(await r.text())},[l,e]=await Promise.all([get(LISTS_CSV_URL),get(ENTRIES_CSV_URL)]),filled=e.map(r=>({...r,answer:r.answer||r.item||""})).filter(r=>r.answer),usable=l.filter(x=>x.category&&filled.some(r=>r.list_id===x.list_id));if(!usable.length)throw 0;LISTS=usable;ENTRIES=filled;live=true;$("note").hidden=true}catch(e){$("note").textContent="Couldn't load the sheet. Showing sample lists."}home();$("modes").hidden=false}start();
+async function start(){try{const get=async u=>{const r=await fetch(u);if(!r.ok)throw 0;return parseCSV(await r.text())},[l,e]=await Promise.all([get(LISTS_CSV_URL),get(ENTRIES_CSV_URL)]),filled=e.map(r=>({...r,answer:r.answer||r.item||""})).filter(r=>r.answer),usable=l.filter(x=>x.category&&filled.some(r=>r.list_id===x.list_id));if(!usable.length)throw 0;LISTS=usable;ENTRIES=filled;live=true;ACRONYMS=(await get(SHEET+"Acronyms").catch(()=>[])).filter(r=>r.acronym&&r.full_name&&r.type);$("note").hidden=true}catch(e){$("note").textContent="Couldn't load the sheet. Showing sample lists."}home();$("modes").hidden=false}start();
 </script></body></html>

@@ -38,6 +38,9 @@ function edits(a,b){
 // Typos allowed per word: none in short words or numbers, one in most, two in long ones.
 function typo(g,n){
   if(g.length!==n.length){ g=[g.join("")]; n=[n.join("")]; }
+  // One slip anywhere in a longer multi-word name ("Vatican Citty").
+  const all=n.join("");
+  if(n.length>1 && all.length>=8 && !/\d/.test(all+g.join("")) && edits(g.join(""),all)<=1) return true;
   let total=0;
   return g.every((w,i)=>{
     if(w===n[i]) return true;
@@ -69,6 +72,9 @@ function findMatch(guess, entries, found){
     if(t===2 && open.length>1) return {vague:true};
     if(hits.length) return open[0]||hits[0];
   }
+  // "Carolina" fits both North and South: ask which, with no strike.
+  const ends=entries.filter(e=>!found.includes(e.rank) && names(e).some(n=>n.length>g.length && n.slice(-g.length).join("")===joined));
+  if(ends.length>1 && !g.every(w=>GENERIC.has(w))) return {vague:true};
 }
 function rankLabel(entry){const m=String(entry.rank??"").match(/\d+/);return m?String(Number(m[0])):String(entries().indexOf(entry)+1)}
 const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()),hash=s=>[...s].reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0,2166136261);function dailyList(date){const order=[...LISTS].sort((a,b)=>hash(a.list_id)-hash(b.list_id));return order[Math.floor(Date.parse(date+"T00:00:00Z")/864e5)%order.length]}

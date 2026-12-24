@@ -66,13 +66,13 @@ li.miss{background:transparent;border:2px dashed var(--pink)}
       <button id="share" hidden>Copy result</button>
     </div>
   </section>
-  <div id="note">Sample lists</div>
+  <div id="note">Loading lists…</div>
 </main>
 <script>
-// To use your Google Sheet: publish each tab as CSV (File > Share > Publish to web)
-// and paste the two links here. This works when you host the file yourself.
-const LISTS_CSV_URL = "";
-const ENTRIES_CSV_URL = "";
+// The sheet must stay viewable by anyone with the link. Tabs: "Lists" and "Entries".
+const SHEET = "https://docs.google.com/spreadsheets/d/12d0cyXpGbHZCOFUyVwG7JbD7kTwV8sdeOfYInwkbMYk/gviz/tq?tqx=out:csv&headers=1&sheet=";
+const LISTS_CSV_URL = SHEET+"Lists";
+const ENTRIES_CSV_URL = SHEET+"Entries";
 const MAX_STRIKES = 3;
 
 // Sample data in the same shape as the sheet. "aliases" is optional, separated by |.
@@ -104,7 +104,10 @@ function close(a,b){
 // Exact matches win over typo matches; unfilled answers win over filled ones.
 function findMatch(guess, entries, found){
   const g = norm(guess);
-  const names = e => [e.answer, ...(e.aliases||"").split("|")].map(norm).filter(Boolean);
+  const names = e => {
+    const short = e.answer.replace(/\(.*?\)/g,"").trim();
+    return [e.answer, short, short.split(",")[0], short.replace(/^(mount|mt\.?|lake) /i,""), ...(e.aliases||"").split("|")].map(norm).filter(Boolean);
+  };
   const exact = entries.filter(e=>names(e).includes(g));
   const hits = exact.length ? exact : entries.filter(e=>names(e).some(n=>n.length>=5 && close(g,n)));
   return hits.find(e=>!found.includes(e.rank)) || hits[0];
@@ -153,7 +156,7 @@ function render(){
   $("board").replaceChildren(...all.map(e=>{
     const li=document.createElement("li"), n=document.createElement("b"), t=document.createElement("span");
     const got=state.found.includes(e.rank);
-    n.textContent=e.rank; t.textContent=got||over ? e.answer : "";
+    n.textContent=e.rank; t.textContent=got||over ? e.answer+(e.value ? " · "+e.value : "") : "";
     li.className=got?"hit":over?"miss":""; li.append(n,t); return li;
   }));
   $("form").hidden=over; $("giveup").hidden=over; $("share").hidden=!over;
@@ -198,7 +201,11 @@ async function start(){
   if(LISTS_CSV_URL && ENTRIES_CSV_URL){
     try{
       const get = async u => { const r=await fetch(u); if(!r.ok) throw 0; return parseCSV(await r.text()); };
-      [LISTS,ENTRIES]=await Promise.all([get(LISTS_CSV_URL),get(ENTRIES_CSV_URL)]);
+      const [l,e]=await Promise.all([get(LISTS_CSV_URL),get(ENTRIES_CSV_URL)]);
+      const filled=e.map(r=>({...r,answer:r.answer||r.item||""})).filter(r=>r.answer);
+      const usable=l.filter(x=>x.category && filled.some(r=>r.list_id===x.list_id));
+      if(!usable.length) throw 0;
+      LISTS=usable; ENTRIES=filled;
       $("note").hidden=true;
     }catch(e){ $("note").textContent="Couldn't load the sheet. Showing sample lists."; }
   }

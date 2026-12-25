@@ -168,6 +168,32 @@ function findMatch(guess, entries, found, acronyms=[]){
   const ends=entries.filter(e=>!found.includes(e.rank) && names(e).some(n=>n.length>g.length && n.slice(-g.length).join("")===joined));
   if(ends.length>1 && !g.every(w=>GENERIC.has(w))) return {vague:true};
 }
+// Animations use only transform and opacity, so the browser can keep them at 60fps.
+const calm=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
+function sparks(entry){
+  if(calm()||!document.body.animate) return;
+  let box=$("board").children[entries().findIndex(e=>e.rank===entry.rank)].getBoundingClientRect();
+  if(box.bottom<0||box.top>innerHeight) box=$("guess").getBoundingClientRect(); // answer row is off screen
+  const layer=document.createElement("div");
+  layer.style.cssText="position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:5";
+  document.body.append(layer);
+  const colors=["#88F9C0","#ffd45a","#a98bff","#ffffff"];
+  for(let i=0;i<28;i++){
+    const p=document.createElement("i"), angle=Math.random()*Math.PI*2, far=30+Math.random()*60;
+    const x=box.left+box.width*(.1+.8*Math.random()), y=box.top+box.height/2;
+    const dx=Math.cos(angle)*far, dy=Math.sin(angle)*far, turn="rotate("+angle+"rad)";
+    p.style.cssText="position:absolute;left:"+x+"px;top:"+y+"px;width:9px;height:3px;border-radius:2px;background:"+colors[i%4];
+    layer.append(p);
+    p.animate([{transform:"translate(0,0) "+turn,opacity:1},{transform:"translate("+dx+"px,"+dy+"px) "+turn,opacity:1,offset:.6},{transform:"translate("+dx*1.15+"px,"+(dy+18)+"px) "+turn+" scale(.3)",opacity:0}],
+      {duration:550+Math.random()*250,easing:"cubic-bezier(.15,.7,.4,1)",fill:"forwards"});
+  }
+  setTimeout(()=>layer.remove(),900);
+}
+function shake(){
+  const el=$("form").hidden ? $("strikes") : $("form"); // the form is gone after the last strike
+  if(calm()||!el.animate) return;
+  el.animate([0,-10,9,-7,5,-3,0].map(x=>({transform:"translateX("+x+"px)"})),{duration:420,easing:"ease-in-out"});
+}
 function rankLabel(entry){const m=String(entry.rank??"").match(/\d+/);return m?String(Number(m[0])):String(entries().indexOf(entry)+1)}
 const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()),hash=s=>[...s].reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0,2166136261);function dailyList(date){const order=[...LISTS].sort((a,b)=>hash(a.list_id)-hash(b.list_id));return order[Math.floor(Date.parse(date+"T00:00:00Z")/864e5)%order.length]}
 const memory={},keyFor=(l,date)=>"top10:daily:"+date+":"+l.list_id;function load(k){try{return JSON.parse(localStorage.getItem(k))||memory[k]}catch(e){return memory[k]}}function store(k,v){memory[k]=v;try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}function save(){if(daily)store(keyFor(list,daily),state)}
@@ -180,7 +206,7 @@ const finishTime=()=>{if(isOver()&&!state.seconds){state.seconds=Math.max(1,Math
 async function leaderboard(entry){if(!LEADERBOARD_URL||!live){$("nameform").hidden=true;$("lmsg").textContent="The leaderboard isn't set up yet.";return}const date=daily,id=list.list_id;$("nameform").hidden=!!state.posted;$("post").disabled=!!entry;$("lmsg").textContent="Loading…";try{const r=entry?await fetch(LEADERBOARD_URL,{method:"POST",body:JSON.stringify(entry)}):await fetch(LEADERBOARD_URL+"?date="+date+"&list_id="+encodeURIComponent(id)),data=await r.json();if(!data.scores)throw 0;if(entry){state.posted=entry.name;store(keyFor({list_id:id},date),state)}if(!list||list.list_id!==id||daily!==date)return;$("nameform").hidden=!!state.posted;$("lmsg").textContent=data.scores.length?"":"No scores yet.";$("rows").replaceChildren(...data.scores.map((x,i)=>{const li=document.createElement("li"),n=document.createElement("b"),who=document.createElement("span"),sc=document.createElement("span");n.textContent=i+1;who.textContent=x.name;sc.style.flex="none";sc.textContent=x.found+" found · "+Math.floor(x.seconds/60)+":"+String(x.seconds%60).padStart(2,"0");if(x.name===state.posted)li.className="me";li.append(n,who,sc);return li}))}catch(e){$("lmsg").textContent="Couldn't reach the leaderboard."}$("post").disabled=false}
 function playerId(){let id=load("top10:player");if(!id){id=Math.random().toString(36).slice(2)+Date.now().toString(36);store("top10:player",id)}return id}
 function render(){const all=entries(),over=isOver();$("strikes").replaceChildren(...Array.from({length:MAX_STRIKES},(_,i)=>{const d=document.createElement("div");d.className="x"+(i<state.strikes?" on":"");d.textContent="✕";return d}));$("board").replaceChildren(...all.map(e=>{const li=document.createElement("li"),n=document.createElement("b"),t=document.createElement("span"),got=state.found.includes(e.rank);n.textContent=rankLabel(e);t.className="answer";t.textContent=got||over?e.answer:"";if(got||over)if(e.value){const v=document.createElement("span");v.className="reference-value";v.textContent=e.value;li.append(n,t,v)}else li.append(n,t);else li.append(n,t);li.className=got?"hit":over?"miss":"";return li}));$("form").hidden=over;$("giveup").hidden=over;$("share").hidden=!over;$("again").hidden=!!daily;$("leaders").hidden=!(daily&&over);if(over)$("msg").textContent="You got "+state.found.length+" of "+all.length+"."}
-$("form").onsubmit=ev=>{ev.preventDefault();const raw=$("guess").value.trim(),g=norm(raw);if(!g||isOver())return;const m=findMatch(raw,entries(),state.found,acronymsFor(list,entries()));if(m&&m.vague){$("msg").textContent="Be more specific";return}let msg;if(m&&!state.found.includes(m.rank)){state.found.push(m.rank);msg="✓ "+m.answer+" is #"+rankLabel(m)}else if(m||state.wrong.includes(g))msg="Already guessed";else{state.wrong.push(g);state.strikes++;msg="✕ "+raw+" is not on the list"}$("guess").value="";save();$("msg").textContent=msg;render();if(isOver()){finishTime();if(daily)leaderboard()}};
+$("form").onsubmit=ev=>{ev.preventDefault();const raw=$("guess").value.trim(),g=norm(raw);if(!g||isOver())return;const m=findMatch(raw,entries(),state.found,acronymsFor(list,entries()));if(m&&m.vague){$("msg").textContent="Be more specific";return}let msg;if(m&&!state.found.includes(m.rank)){state.found.push(m.rank);msg="✓ "+m.answer+" is #"+rankLabel(m)}else if(m||state.wrong.includes(g))msg="Already guessed";else{state.wrong.push(g);state.strikes++;msg="✕ "+raw+" is not on the list"}$("guess").value="";save();$("msg").textContent=msg;render();if(msg.startsWith("✓"))sparks(m);else if(msg.startsWith("✕"))shake();if(isOver()){finishTime();if(daily)leaderboard()}};
 $("giveup").onclick=()=>{state.over=true;save();finishTime();render();if(daily)leaderboard()};$("back").onclick=home;$("daily").onclick=()=>{const date=today();open(dailyList(date),date)};$("pick").onclick=picker;$("again").onclick=()=>playRandom(list.category);$("nameform").onsubmit=ev=>{ev.preventDefault();const name=$("name").value.trim();if(!name||$("post").disabled)return;leaderboard({date:daily,list_id:list.list_id,player:playerId(),name,found:state.found.length,strikes:state.strikes,seconds:state.seconds||1})};
 $("share").onclick=()=>{const grid=entries().map(e=>state.found.includes(e.rank)?"🟩":"⬛").join(""),text="Top 10 · "+(daily?"Daily "+daily:list.category)+"\n"+grid+"\n"+state.found.length+"/"+entries().length+", strikes: "+state.strikes,fail=()=>{$("msg").textContent=text};try{navigator.clipboard.writeText(text).then(()=>{$("msg").textContent="Copied"},fail)}catch(e){fail()}};
 function parseCSV(text){const out=[[]];let cell="",q=false;for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++}else q=false}else cell+=c}else if(c==='"')q=true;else if(c===","){out.at(-1).push(cell);cell=""}else if(c==='\n'){out.at(-1).push(cell);cell="";out.push([])}else if(c!=='\r')cell+=c}out.at(-1).push(cell);const [head,...body]=out.filter(r=>r.some(v=>v.trim())),keys=head.map(h=>h.trim().toLowerCase().replace(/^list[ _]title$/,"title").replace(/ /g,"_"));return body.map(r=>Object.fromEntries(keys.map((k,i)=>[k,(r[i]||"").trim()]))) }

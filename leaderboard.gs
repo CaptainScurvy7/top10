@@ -42,7 +42,7 @@ function doPost(e) {
     // The leading apostrophe stores text as text, so a name can't run as a formula.
     if (!played && name && date === today) {
       s.appendRow(["'" + date, "'" + listId, "'" + player, "'" + name,
-        num(d.found, 10), num(d.strikes, 3), num(d.seconds, 86400)]);
+        num(d.found, 50), num(d.strikes, 3), num(d.seconds, 86400)]);
     }
   } finally {
     lock.releaseLock();

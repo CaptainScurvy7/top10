@@ -145,6 +145,8 @@ function acronymsFor(list, entries){
 
 // Common nicknames, checked alongside what was typed.
 const NICKNAMES = {coke:"coca cola"};
+// Tied answers share a rank, so each one is tracked by rank and name.
+const id = e => e.rank+"|"+e.answer;
 function findMatch(guess, entries, found, acronyms=[]){
   const g=words(guess), joined=g.join("");
   if(!joined) return;
@@ -155,24 +157,24 @@ function findMatch(guess, entries, found, acronyms=[]){
     // A known acronym ranks just below an exact answer, above typos.
     if(t===1 && coded.length){
       const hits=entries.filter(e=>coded.some(r=>onList(r,e)));
-      const open=hits.filter(e=>!found.includes(e.rank));
+      const open=hits.filter(e=>!found.includes(id(e)));
       if(open.length>1) return {vague:true};
       if(hits.length) return open[0]||hits[0];
     }
     const hits=entries.filter(e=>names(e).some(tests[t]));
-    const open=hits.filter(e=>!found.includes(e.rank));
+    const open=hits.filter(e=>!found.includes(id(e)));
     if(t===2 && open.length>1) return {vague:true};
     if(hits.length) return open[0]||hits[0];
   }
   // "Carolina" fits both North and South: ask which, with no strike.
-  const ends=entries.filter(e=>!found.includes(e.rank) && names(e).some(n=>n.length>g.length && n.slice(-g.length).join("")===joined));
+  const ends=entries.filter(e=>!found.includes(id(e)) && names(e).some(n=>n.length>g.length && n.slice(-g.length).join("")===joined));
   if(ends.length>1 && !g.every(w=>GENERIC.has(w))) return {vague:true};
 }
 // Animations use only transform and opacity, so the browser can keep them at 60fps.
 const calm=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
 function sparks(entry){
   if(calm()||!document.body.animate) return;
-  let box=$("board").children[entries().findIndex(e=>e.rank===entry.rank)].getBoundingClientRect();
+  let box=$("board").children[entries().findIndex(e=>id(e)===id(entry))].getBoundingClientRect();
   if(box.bottom<0||box.top>innerHeight) box=$("guess").getBoundingClientRect(); // answer row is off screen
   const layer=document.createElement("div");
   layer.style.cssText="position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:5";
@@ -201,14 +203,14 @@ let list,state,daily,live=false;const lastFree={},entries=()=>ENTRIES.filter(e=>
 function show(view){for(const v of ["home","picker","game"])$(v).hidden=v!==view;$("back").hidden=view==="home"}function home(){list=null;daily=null;$("dailytag").textContent="Resets daily at midnight Eastern";show("home")}
 function picker(){$("cats").replaceChildren(...[...new Set(LISTS.map(l=>l.category))].map((c,i)=>{const b=document.createElement("button");b.className="cat";b.style.boxShadow="0 6px 18px "+COLORS[i%COLORS.length]+"33";b.textContent=c;b.onclick=()=>playRandom(c);return b}));show("picker")}
 function playRandom(category){const all=LISTS.filter(l=>l.category===category),d=dailyList(today()).list_id;let pool=all.filter(l=>l.list_id!==d&&l.list_id!==lastFree[category]);if(!pool.length)pool=all;const l=pool[Math.floor(Math.random()*pool.length)];lastFree[category]=l.list_id;open(l,null)}
-function open(l,date){list=l;daily=date;state=(date&&load(keyFor(l,date)))||{found:[],strikes:0,wrong:[],over:false,start:Date.now()};save();show("game");$("title").textContent=l.title;$("desc").textContent=l.description;$("msg").textContent="";$("guess").value="";$("lmsg").textContent="";$("rows").replaceChildren();render();if(daily&&isOver())leaderboard()}
+function open(l,date){list=l;daily=date;state=(date&&load(keyFor(l,date)))||{found:[],strikes:0,wrong:[],over:false,start:Date.now()};state.found=state.found.map(f=>{if(f.includes("|"))return f;const e=entries().find(x=>x.rank===f);return e?id(e):f});save();show("game");$("title").textContent=l.title;$("desc").textContent=l.description;$("msg").textContent="";$("guess").value="";$("lmsg").textContent="";$("rows").replaceChildren();render();if(daily&&isOver())leaderboard()}
 const finishTime=()=>{if(isOver()&&!state.seconds){state.seconds=Math.max(1,Math.round((Date.now()-state.start)/1000));save()}};
 async function leaderboard(entry){if(!LEADERBOARD_URL||!live){$("nameform").hidden=true;$("lmsg").textContent="The leaderboard isn't set up yet.";return}const date=daily,id=list.list_id;$("nameform").hidden=!!state.posted;$("post").disabled=!!entry;$("lmsg").textContent="Loading…";try{const r=entry?await fetch(LEADERBOARD_URL,{method:"POST",body:JSON.stringify(entry)}):await fetch(LEADERBOARD_URL+"?date="+date+"&list_id="+encodeURIComponent(id)),data=await r.json();if(!data.scores)throw 0;if(entry){state.posted=entry.name;store(keyFor({list_id:id},date),state)}if(!list||list.list_id!==id||daily!==date)return;$("nameform").hidden=!!state.posted;$("lmsg").textContent=data.scores.length?"":"No scores yet.";$("rows").replaceChildren(...data.scores.map((x,i)=>{const li=document.createElement("li"),n=document.createElement("b"),who=document.createElement("span"),sc=document.createElement("span");n.textContent=i+1;who.textContent=x.name;sc.style.flex="none";sc.textContent=x.found+" found · "+Math.floor(x.seconds/60)+":"+String(x.seconds%60).padStart(2,"0");if(x.name===state.posted)li.className="me";li.append(n,who,sc);return li}))}catch(e){$("lmsg").textContent="Couldn't reach the leaderboard."}$("post").disabled=false}
 function playerId(){let id=load("top10:player");if(!id){id=Math.random().toString(36).slice(2)+Date.now().toString(36);store("top10:player",id)}return id}
-function render(){const all=entries(),over=isOver();$("strikes").replaceChildren(...Array.from({length:MAX_STRIKES},(_,i)=>{const d=document.createElement("div");d.className="x"+(i<state.strikes?" on":"");d.textContent="✕";return d}));$("board").replaceChildren(...all.map(e=>{const li=document.createElement("li"),n=document.createElement("b"),t=document.createElement("span"),got=state.found.includes(e.rank);n.textContent=rankLabel(e);t.className="answer";t.textContent=got||over?e.answer:"";if(got||over)if(e.value){const v=document.createElement("span");v.className="reference-value";v.textContent=e.value;li.append(n,t,v)}else li.append(n,t);else li.append(n,t);li.className=got?"hit":over?"miss":"";return li}));$("form").hidden=over;$("giveup").hidden=over;$("share").hidden=!over;$("again").hidden=!!daily;$("leaders").hidden=!(daily&&over);if(over)$("msg").textContent="You got "+state.found.length+" of "+all.length+"."}
-$("form").onsubmit=ev=>{ev.preventDefault();const raw=$("guess").value.trim(),g=norm(raw);if(!g||isOver())return;const m=findMatch(raw,entries(),state.found,acronymsFor(list,entries()));if(m&&m.vague){$("msg").textContent="Be more specific";return}let msg;if(m&&!state.found.includes(m.rank)){state.found.push(m.rank);msg="✓ "+m.answer+" is #"+rankLabel(m)}else if(m||state.wrong.includes(g))msg="Already guessed";else{state.wrong.push(g);state.strikes++;msg="✕ "+raw+" is not on the list"}$("guess").value="";save();$("msg").textContent=msg;render();if(msg.startsWith("✓"))sparks(m);else if(msg.startsWith("✕"))shake();if(isOver()){finishTime();if(daily)leaderboard()}};
+function render(){const all=entries(),over=isOver();$("strikes").replaceChildren(...Array.from({length:MAX_STRIKES},(_,i)=>{const d=document.createElement("div");d.className="x"+(i<state.strikes?" on":"");d.textContent="✕";return d}));$("board").replaceChildren(...all.map(e=>{const li=document.createElement("li"),n=document.createElement("b"),t=document.createElement("span"),got=state.found.includes(id(e));n.textContent=rankLabel(e);t.className="answer";t.textContent=got||over?e.answer:"";if(got||over)if(e.value){const v=document.createElement("span");v.className="reference-value";v.textContent=e.value;li.append(n,t,v)}else li.append(n,t);else li.append(n,t);li.className=got?"hit":over?"miss":"";return li}));$("form").hidden=over;$("giveup").hidden=over;$("share").hidden=!over;$("again").hidden=!!daily;$("leaders").hidden=!(daily&&over);if(over)$("msg").textContent="You got "+state.found.length+" of "+all.length+"."}
+$("form").onsubmit=ev=>{ev.preventDefault();const raw=$("guess").value.trim(),g=norm(raw);if(!g||isOver())return;const m=findMatch(raw,entries(),state.found,acronymsFor(list,entries()));if(m&&m.vague){$("msg").textContent="Be more specific";return}let msg;if(m&&!state.found.includes(id(m))){state.found.push(id(m));msg="✓ "+m.answer+" is #"+rankLabel(m)}else if(m||state.wrong.includes(g))msg="Already guessed";else{state.wrong.push(g);state.strikes++;msg="✕ "+raw+" is not on the list"}$("guess").value="";save();$("msg").textContent=msg;render();if(msg.startsWith("✓"))sparks(m);else if(msg.startsWith("✕"))shake();if(isOver()){finishTime();if(daily)leaderboard()}};
 $("giveup").onclick=()=>{state.over=true;save();finishTime();render();if(daily)leaderboard()};$("back").onclick=home;$("daily").onclick=()=>{const date=today();open(dailyList(date),date)};$("pick").onclick=picker;$("again").onclick=()=>playRandom(list.category);$("nameform").onsubmit=ev=>{ev.preventDefault();const name=$("name").value.trim();if(!name||$("post").disabled)return;leaderboard({date:daily,list_id:list.list_id,player:playerId(),name,found:state.found.length,strikes:state.strikes,seconds:state.seconds||1})};
-$("share").onclick=()=>{const grid=entries().map(e=>state.found.includes(e.rank)?"🟩":"⬛").join(""),text="Top 10 · "+(daily?"Daily "+daily:list.category)+"\n"+grid+"\n"+state.found.length+"/"+entries().length+", strikes: "+state.strikes,fail=()=>{$("msg").textContent=text};try{navigator.clipboard.writeText(text).then(()=>{$("msg").textContent="Copied"},fail)}catch(e){fail()}};
+$("share").onclick=()=>{const grid=entries().map(e=>state.found.includes(id(e))?"🟩":"⬛").join(""),text="Top 10 · "+(daily?"Daily "+daily:list.category)+"\n"+grid+"\n"+state.found.length+"/"+entries().length+", strikes: "+state.strikes,fail=()=>{$("msg").textContent=text};try{navigator.clipboard.writeText(text).then(()=>{$("msg").textContent="Copied"},fail)}catch(e){fail()}};
 function parseCSV(text){const out=[[]];let cell="",q=false;for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++}else q=false}else cell+=c}else if(c==='"')q=true;else if(c===","){out.at(-1).push(cell);cell=""}else if(c==='\n'){out.at(-1).push(cell);cell="";out.push([])}else if(c!=='\r')cell+=c}out.at(-1).push(cell);const [head,...body]=out.filter(r=>r.some(v=>v.trim())),keys=head.map(h=>h.trim().toLowerCase().replace(/^list[ _]title$/,"title").replace(/ /g,"_"));return body.map(r=>Object.fromEntries(keys.map((k,i)=>[k,(r[i]||"").trim()]))) }
 async function start(){try{const get=async u=>{const r=await fetch(u);if(!r.ok)throw 0;return parseCSV(await r.text())},[l,e]=await Promise.all([get(LISTS_CSV_URL),get(ENTRIES_CSV_URL)]),filled=e.map(r=>({...r,answer:r.answer||r.item||""})).filter(r=>r.answer),usable=l.filter(x=>x.category&&filled.some(r=>r.list_id===x.list_id));if(!usable.length)throw 0;LISTS=usable;ENTRIES=filled;live=true;ACRONYMS=(await get(SHEET+"Acronyms").catch(()=>[])).filter(r=>r.acronym&&r.full_name&&r.type);$("note").hidden=true}catch(e){$("note").textContent="Couldn't load the sheet. Showing sample lists."}home();$("modes").hidden=false}start();
 </script></body></html>

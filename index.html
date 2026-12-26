@@ -63,7 +63,7 @@ const $=id=>document.getElementById(id),COLORS=["#6331FB","#88F9C0","#aaa0ff","#
 // Words that can be left off ("Vatican" for "Vatican City").
 const FILLER = new Set("the of city state republic national park mount lake river island islands classic sugar".split(" "));
 // Words that change which thing is meant, so they can't be left off ("Virginia" is not "West Virginia").
-const QUALIFIERS = new Set("new north south east west northern southern eastern western central upper lower little equatorial diet zero cherry vanilla light".split(" "));
+const QUALIFIERS = new Set("new north south east west northern southern eastern western central upper lower little equatorial sweet diet zero cherry vanilla light".split(" "));
 // Too general to count as an answer on their own.
 const GENERIC = new Set([...FILLER, ...QUALIFIERS, ..."saint san santa los las fort port united states kingdom great grand tower bridge sea ocean world museum university sr jr".split(" ")]);
 const words = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/&/g," and ").replace(/['’.]/g,"")
@@ -79,6 +79,12 @@ function edits(a,b){
   }
   return d[a.length][b.length];
 }
+// Singular and plural count as the same word ("potato", "potatoes"; "berry", "berries").
+const stems = w => [w, w.replace(/s$/,""), w.replace(/es$/,""), w.replace(/ies$/,"y"), w.replace(/ves$/,"f")].filter(x=>x===w || x.length>=3);
+const plural = (a,b) => a===b || stems(a).some(x=>stems(b).includes(x));
+const samePlural = (g,n) => plural(g.join(""),n.join("")) || (g.length===n.length && g.every((w,i)=>plural(w,n[i])));
+// Ignores doubled letters and "ph" for "f" ("Phillipines").
+const squash = w => w.replace(/ph/g,"f").replace(/(.)\1+/g,"$1");
 // Typos allowed per word: none in short words or numbers, one in most, two in long ones.
 function typo(g,n){
   if(g.length!==n.length){ g=[g.join("")]; n=[n.join("")]; }
@@ -87,10 +93,12 @@ function typo(g,n){
   if(n.length>1 && all.length>=8 && !/\d/.test(all+g.join("")) && edits(g.join(""),all)<=1) return true;
   let total=0;
   return g.every((w,i)=>{
-    if(w===n[i]) return true;
-    if(/\d/.test(w+n[i]) || n[i].length<5) return false;
+    if(plural(w,n[i])) return true;
+    if(/\d/.test(w+n[i]) || n[i].length<4) return false;
+    if(squash(w)===squash(n[i])) return true;
+    if(n[i].length<5) return false;
     const e=edits(w,n[i]); total+=e;
-    return e<=(n[i].length>=10?2:1);
+    return e<=(n[i].length>=10 || (n[i].length>=9 && Math.abs(n[i].length-w.length)<=1) ? 2 : 1);
   }) && total<=2;
 }
 // Leaving words off: filler at either end, or first names ("Jordan" for "Michael Jordan").
@@ -151,7 +159,7 @@ function findMatch(guess, entries, found, acronyms=[]){
   const g=words(guess), joined=g.join("");
   if(!joined) return;
   const full=words(g.map(w=>NICKNAMES[w]||w).join(" ")), forms=full.join("")===joined ? [g] : [g,full];
-  const tests=[n=>forms.some(f=>n.join("")===f.join("")), n=>forms.some(f=>typo(f,n)), n=>forms.some(f=>partial(f,n))];
+  const tests=[n=>forms.some(f=>n.join("")===f.join("")), n=>forms.some(f=>samePlural(f,n)), n=>forms.some(f=>typo(f,n)), n=>forms.some(f=>partial(f,n))];
   const coded=acronyms.filter(r=>words(r.acronym).join("")===joined);
   for(let t=0;t<tests.length;t++){
     // A known acronym ranks just below an exact answer, above typos.
@@ -163,7 +171,7 @@ function findMatch(guess, entries, found, acronyms=[]){
     }
     const hits=entries.filter(e=>names(e).some(tests[t]));
     const open=hits.filter(e=>!found.includes(id(e)));
-    if(t===2 && open.length>1) return {vague:true};
+    if(t===3 && open.length>1) return {vague:true};
     if(hits.length) return open[0]||hits[0];
   }
   // "Carolina" fits both North and South: ask which, with no strike.

@@ -85,21 +85,35 @@ const plural = (a,b) => a===b || stems(a).some(x=>stems(b).includes(x));
 const samePlural = (g,n) => plural(g.join(""),n.join("")) || (g.length===n.length && g.every((w,i)=>plural(w,n[i])));
 // Ignores doubled letters and "ph" for "f" ("Phillipines").
 const squash = w => w.replace(/ph/g,"f").replace(/(.)\1+/g,"$1");
-// Typos allowed per word: none in short words or numbers, one in most, two in long ones.
+// Real names that look alike. A guess that is exactly one of these (or any answer on the sheet) is never "corrected".
+const KNOWN=new Set("austria australia iran iraq niger nigeria slovakia slovenia sweden switzerland mali malta zambia gambia guinea guyana iceland ireland mauritius mauritania dominica chad cuba latvia libya".split(" "));
+// Rough sound of a word: first letter, then consonants only ("Cincinatti", "Mcdnalds").
+const sound = w => { const k=squash(w.replace(/ck/g,"k").replace(/c/g,"k").replace(/z/g,"s")); return squash(k[0]+k.slice(1).replace(/[aeiouy]/g,"")); };
+// Letters that may be wrong, by the length of the right word.
+const allowed = n => n<4 ? 0 : n<7 ? 1 : n<11 ? 2 : 3;
 function typo(g,n){
-  if(g.length!==n.length){ g=[g.join("")]; n=[n.join("")]; }
-  // One slip anywhere in a longer multi-word name ("Vatican Citty").
-  const all=n.join("");
-  if(n.length>1 && all.length>=8 && !/\d/.test(all+g.join("")) && edits(g.join(""),all)<=1) return true;
+  if(g.length===n.length && g.some((w,i)=>w!==n[i] && QUALIFIERS.has(w) && QUALIFIERS.has(n[i]))) return false;
+  const guess=g.join(""), all=n.join("");
+  if(KNOWN.has(guess)) return plural(guess,all);
+  if(g.length!==n.length){ g=[guess]; n=[all]; }
+  // Slips anywhere in a longer multi-word name ("Vatican Citty").
+  if(n.length>1 && all.length>=8 && !/\d/.test(all+guess) && edits(guess,all)<=(all.length>=12?2:1)) return true;
   let total=0;
   return g.every((w,i)=>{
-    if(plural(w,n[i])) return true;
-    if(/\d/.test(w+n[i]) || n[i].length<4) return false;
-    if(squash(w)===squash(n[i])) return true;
-    if(n[i].length<5) return false;
-    const e=edits(w,n[i]); total+=e;
-    return e<=(n[i].length>=10 || (n[i].length>=9 && Math.abs(n[i].length-w.length)<=1) ? 2 : 1);
-  }) && total<=2;
+    const x=n[i];
+    if(plural(w,x)) return true;
+    if(/\d/.test(w+x) || x.length<4) return false;
+    if(squash(w)===squash(x)) return true;
+    if(x.length>=6 && w[0]===x[0] && Math.abs(w.length-x.length)<=2 && sound(w).length>=4 && sound(w)===sound(x)) return true;
+    const e=edits(w,x); total+=e;
+    // Short words and multiple slips must at least start right.
+    return e<=allowed(x.length) && (w[0]===x[0] || (e===1 && x.length>=5));
+  }) && total<=3;
+}
+// "USC" for "University of Southern California": initials of names with three or more words.
+function initials(answer){
+  const w=words(answer.replace(/\(.*?\)/g,"").split(",")[0]);
+  return [w, w.filter(x=>!["of","the","and","for"].includes(x))].filter(a=>a.length>=3).map(a=>a.map(x=>x[0]).join(""));
 }
 // Leaving words off: filler at either end, or first names ("Jordan" for "Michael Jordan").
 function partial(g,n){
@@ -173,7 +187,7 @@ function readAliases(text){
   for(const line of text.split("\n")){
     const i=line.lastIndexOf("=");
     if(line.startsWith("#")||i<0) continue;
-    EXTRA[aliasKey(line.slice(0,i).trim())]=line.slice(i+1).trim();
+    const k=aliasKey(line.slice(0,i).trim()); EXTRA[k]=(EXTRA[k]?EXTRA[k]+"|":"")+line.slice(i+1).trim();
   }
 }
 // Tied answers share a rank, so each one is tracked by rank and name.
@@ -192,7 +206,13 @@ function findMatch(guess, entries, found, acronyms=[]){
       if(open.length>1) return {vague:true};
       if(hits.length) return open[0]||hits[0];
     }
+    if(t===1 && joined.length>=3){
+      const short=entries.filter(e=>initials(e.answer).includes(joined));
+      if(short.length) return short.find(e=>!found.includes(id(e)))||short[0];
+    }
     const hits=entries.filter(e=>names(e).some(tests[t]));
+    // With several near misses, take the closest spelling.
+    if(t===2){ const near=e=>Math.min(...names(e).map(n=>edits(joined,n.join("")))); hits.sort((a,b)=>near(a)-near(b)); }
     const open=hits.filter(e=>!found.includes(id(e)));
     if(t===3 && open.length>1) return {vague:true};
     if(hits.length) return open[0]||hits[0];
@@ -243,5 +263,5 @@ $("form").onsubmit=ev=>{ev.preventDefault();const raw=$("guess").value.trim(),g=
 $("giveup").onclick=()=>{state.over=true;save();finishTime();render();if(daily)leaderboard()};$("back").onclick=home;$("daily").onclick=()=>{const date=today();open(dailyList(date),date)};$("pick").onclick=picker;$("again").onclick=()=>playRandom(list.category);$("nameform").onsubmit=ev=>{ev.preventDefault();const name=$("name").value.trim();if(!name||$("post").disabled)return;leaderboard({date:daily,list_id:list.list_id,player:playerId(),name,found:state.found.length,strikes:state.strikes,seconds:state.seconds||1})};
 $("share").onclick=()=>{const grid=entries().map(e=>state.found.includes(id(e))?"🟩":"⬛").join(""),text="Top 10 · "+(daily?"Daily "+daily:list.category)+"\n"+grid+"\n"+state.found.length+"/"+entries().length+", strikes: "+state.strikes,fail=()=>{$("msg").textContent=text};try{navigator.clipboard.writeText(text).then(()=>{$("msg").textContent="Copied"},fail)}catch(e){fail()}};
 function parseCSV(text){const out=[[]];let cell="",q=false;for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++}else q=false}else cell+=c}else if(c==='"')q=true;else if(c===","){out.at(-1).push(cell);cell=""}else if(c==='\n'){out.at(-1).push(cell);cell="";out.push([])}else if(c!=='\r')cell+=c}out.at(-1).push(cell);const [head,...body]=out.filter(r=>r.some(v=>v.trim())),keys=head.map(h=>h.trim().toLowerCase().replace(/^list[ _]title$/,"title").replace(/ /g,"_"));return body.map(r=>Object.fromEntries(keys.map((k,i)=>[k,(r[i]||"").trim()]))) }
-async function start(){try{const get=async u=>{const r=await fetch(u);if(!r.ok)throw 0;return parseCSV(await r.text())},[l,e]=await Promise.all([get(LISTS_CSV_URL),get(ENTRIES_CSV_URL)]),filled=e.map(r=>({...r,answer:r.answer||r.item||""})).filter(r=>r.answer),usable=l.filter(x=>x.category&&filled.some(r=>r.list_id===x.list_id));if(!usable.length)throw 0;LISTS=usable;ENTRIES=filled;live=true;readAliases(await fetch("aliases.txt").then(r=>r.ok?r.text():"").catch(()=>""));ACRONYMS=(await get(SHEET+"Acronyms").catch(()=>[])).filter(r=>r.acronym&&r.full_name&&r.type);$("note").hidden=true}catch(e){$("note").textContent="Couldn't load the sheet. Showing sample lists."}home();$("modes").hidden=false}start();
+async function start(){try{const get=async u=>{const r=await fetch(u);if(!r.ok)throw 0;return parseCSV(await r.text())},[l,e]=await Promise.all([get(LISTS_CSV_URL),get(ENTRIES_CSV_URL)]),filled=e.map(r=>({...r,answer:r.answer||r.item||""})).filter(r=>r.answer),usable=l.filter(x=>x.category&&filled.some(r=>r.list_id===x.list_id));if(!usable.length)throw 0;LISTS=usable;ENTRIES=filled;live=true;filled.forEach(r=>KNOWN.add(words(r.answer.replace(/\(.*?\)/g,"").split(",")[0]).join("")));readAliases(await fetch("aliases.txt").then(r=>r.ok?r.text():"").catch(()=>""));ACRONYMS=(await get(SHEET+"Acronyms").catch(()=>[])).filter(r=>r.acronym&&r.full_name&&r.type);$("note").hidden=true}catch(e){$("note").textContent="Couldn't load the sheet. Showing sample lists."}home();$("modes").hidden=false}start();
 </script></body></html>

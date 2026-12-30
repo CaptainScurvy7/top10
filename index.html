@@ -248,7 +248,9 @@ function shake(){
   el.animate([0,-10,9,-7,5,-3,0].map(x=>({transform:"translateX("+x+"px)"})),{duration:420,easing:"ease-in-out"});
 }
 function rankLabel(entry){const m=String(entry.rank??"").match(/\d+/);return m?String(Number(m[0])):String(entries().indexOf(entry)+1)}
-const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()),hash=s=>[...s].reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0,2166136261);function dailyList(date){const order=[...LISTS].sort((a,b)=>hash(a.list_id)-hash(b.list_id));return order[Math.floor(Date.parse(date+"T00:00:00Z")/864e5)%order.length]}
+const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()),hash=s=>[...s].reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0,2166136261);// Add a date here to swap that day's board for a different one.
+const REROLL={"2026-12-30":1};
+function dailyList(date){const order=[...LISTS].sort((a,b)=>hash(a.list_id)-hash(b.list_id));return order[(Math.floor(Date.parse(date+"T00:00:00Z")/864e5)+(REROLL[date]||0)*Math.floor(order.length/2))%order.length]}
 const memory={},keyFor=(l,date)=>"top10:daily:"+date+":"+l.list_id;function load(k){try{return JSON.parse(localStorage.getItem(k))||memory[k]}catch(e){return memory[k]}}function store(k,v){memory[k]=v;try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}function save(){if(daily)store(keyFor(list,daily),state)}
 let list,state,daily,live=false;const lastFree={},entries=()=>ENTRIES.filter(e=>e.list_id===list.list_id).sort((a,b)=>Number.parseInt(a.rank,10)-Number.parseInt(b.rank,10)),isOver=()=>state.over||state.strikes>=MAX_STRIKES||state.found.length===entries().length;
 function show(view){for(const v of ["home","picker","game"])$(v).hidden=v!==view;$("back").hidden=view==="home"}function home(){list=null;daily=null;$("dailytag").textContent="Resets daily at midnight Eastern";show("home")}

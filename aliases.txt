@@ -499,3 +499,4 @@ Game of Thrones=GOT
 How I Met Your Mother=HIMYM
 The Lord of the Rings=LOTR
 Harry Potter=HP
+Avatar: The Way of Water=Avatar Two|Avatar II

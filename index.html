@@ -67,7 +67,7 @@ const QUALIFIERS = new Set("new north south east west northern southern eastern 
 // Too general to count as an answer on their own.
 const GENERIC = new Set([...FILLER, ...QUALIFIERS, ..."saint san santa los las fort port united states kingdom great grand tower bridge sea ocean world museum university sr jr".split(" ")]);
 const words = s => s.replace(/\+/g," plus ").replace(/#/g," sharp ").replace(/\b(ab|a|b|o)[-−](?![a-z0-9])/gi,"$1 minus ").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/&/g," and ").replace(/['’.]/g,"")
-  .replace(/[^a-z0-9]+/g," ").trim().split(" ").map(w=>w==="st"?"saint":w==="mt"?"mount":w).filter((w,i)=>!(i===0 && w==="the"));
+  .replace(/[^a-z0-9]+/g," ").trim().split(" ").map(w=>w==="st"?"saint":w==="mt"?"mount":w).filter((w,i,a)=>w!=="the" || a.length===1);
 
 // Number of added, dropped, changed or swapped letters between two strings.
 function edits(a,b){
@@ -197,6 +197,9 @@ function findMatch(guess, entries, found, acronyms=[]){
   if(!joined) return;
   const full=words(g.map(w=>NICKNAMES[w]||w).join(" ")), forms=full.join("")===joined ? [g] : [g,full];
   const tests=[n=>forms.some(f=>n.join("")===f.join("")), n=>forms.some(f=>samePlural(f,n)), n=>forms.some(f=>typo(f,n)), n=>forms.some(f=>partial(f,n))];
+  // True if the guess is only part of this answer's name.
+  const holds=e=>joined.length>=4 && !g.every(w=>GENERIC.has(w)) && names(e).some(n=>n.length>g.length && n.some((_,i)=>i+g.length<=n.length && g.every((w,j)=>plural(w,n[i+j])))
+    && !(KNOWN.has(joined) && n.some(w=>QUALIFIERS.has(w) && !g.includes(w))));
   const coded=acronyms.filter(r=>words(r.acronym).join("")===joined);
   for(let t=0;t<tests.length;t++){
     // A known acronym ranks just below an exact answer, above typos.
@@ -215,17 +218,16 @@ function findMatch(guess, entries, found, acronyms=[]){
     if(t===2){ const near=e=>Math.min(...names(e).map(n=>edits(joined,n.join("")))); hits.sort((a,b)=>near(a)-near(b)); }
     const open=hits.filter(e=>!found.includes(id(e)));
     if(t===3 && open.length>1) return {vague:true};
+    // "Avatar" again, with "Avatar: The Way of Water" still hidden: hint, not "Already guessed".
+    if(hits.length && !open.length && entries.some(e=>!found.includes(id(e)) && holds(e))) return {vague:true};
     if(hits.length) return open[0]||hits[0];
   }
   // "Carolina" fits both North and South: ask which, with no strike.
   const ends=entries.filter(e=>!found.includes(id(e)) && names(e).some(n=>n.length>g.length && n.slice(-g.length).join("")===joined));
   if(ends.length>1 && !g.every(w=>GENERIC.has(w))) return {vague:true};
   // Part of a longer answer ("Avengers" for "Avengers: Endgame"): give a hint instead of a strike.
-  if(joined.length>=4 && !g.every(w=>GENERIC.has(w)) && !KNOWN.has(joined)){
-    const holds=e=>names(e).some(n=>n.length>g.length && n.some((_,i)=>i+g.length<=n.length && g.every((w,j)=>plural(w,n[i+j]))));
-    const hits=entries.filter(holds);
-    if(hits.length) return hits.every(e=>found.includes(id(e))) ? hits[0] : {vague:true};
-  }
+  const hits=entries.filter(holds);
+  if(hits.length) return hits.every(e=>found.includes(id(e))) ? hits[0] : {vague:true};
 }
 // Animations use only transform and opacity, so the browser can keep them at 60fps.
 const calm=()=>matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -256,7 +258,10 @@ function shake(){
 function rankLabel(entry){const m=String(entry.rank??"").match(/\d+/);return m?String(Number(m[0])):String(entries().indexOf(entry)+1)}
 const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()),hash=s=>[...s].reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0,2166136261);// Add a date here to swap that day's board for a different one.
 const REROLL={"2026-12-30":1};
-function dailyList(date){const order=[...LISTS].sort((a,b)=>hash(a.list_id)-hash(b.list_id));return order[(Math.floor(Date.parse(date+"T00:00:00Z")/864e5)+(REROLL[date]||0)*Math.floor(order.length/2))%order.length]}
+// Or name the exact list for a date.
+const PINNED={"2026-12-30":"music_01"};
+function dailyList(date){
+  const pinned=LISTS.find(l=>l.list_id===PINNED[date]); if(pinned) return pinned;const order=[...LISTS].sort((a,b)=>hash(a.list_id)-hash(b.list_id));return order[(Math.floor(Date.parse(date+"T00:00:00Z")/864e5)+(REROLL[date]||0)*Math.floor(order.length/2))%order.length]}
 const memory={},keyFor=(l,date)=>"top10:daily:"+date+":"+l.list_id;function load(k){try{return JSON.parse(localStorage.getItem(k))||memory[k]}catch(e){return memory[k]}}function store(k,v){memory[k]=v;try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}function save(){if(daily)store(keyFor(list,daily),state)}
 let list,state,daily,live=false;const lastFree={},entries=()=>ENTRIES.filter(e=>e.list_id===list.list_id).sort((a,b)=>Number.parseInt(a.rank,10)-Number.parseInt(b.rank,10)),isOver=()=>state.over||state.strikes>=MAX_STRIKES||state.found.length===entries().length;
 function show(view){for(const v of ["home","picker","game"])$(v).hidden=v!==view;$("back").hidden=view==="home"}function home(){list=null;daily=null;$("dailytag").textContent="Resets daily at midnight Eastern";show("home")}

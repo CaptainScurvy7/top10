@@ -291,7 +291,7 @@ function shake(){
 }
 function rankLabel(entry){const m=String(entry.rank??"").match(/\d+/);return m?String(Number(m[0])):String(entries().indexOf(entry)+1)}
 const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()),hash=s=>[...s].reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0,2166136261);// Add a date here to swap that day's board for a different one.
-const REROLL={"2026-12-30":1};
+const REROLL={"2026-12-30":1,"2027-01-01":1};
 // Or name the exact list for a date.
 const PINNED={"2026-12-30":"music_01"};
 function dailyList(date){

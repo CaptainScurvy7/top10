@@ -72,7 +72,7 @@ function readLexicon(text){
   for(const line of text.split("\n")){
     if(line.startsWith("#")) continue;
     const [main,...others]=line.split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
-    others.forEach(o=>SYNONYMS.push([o,main]));
+    others.forEach(o=>{SYNONYMS.push([o,main]); if(o.length>2 && !o.endsWith("s")) SYNONYMS.push([o+"s",main]);});
   }
   SYNONYMS.sort((a,b)=>b[0].length-a[0].length); // longest phrases first
 }

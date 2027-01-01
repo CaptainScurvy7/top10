@@ -10,7 +10,7 @@ soy, soya, soybean, soybeans
 yogurt, yoghurt
 donut, doughnut
 hamburger, burger
-ketchup, catsup
+ketchup, catsup, tomato ketchup
 hippopotamus, hippo
 rhinoceros, rhino
 crocodile, croc
@@ -41,3 +41,153 @@ football club, fc
 8, eight, viii
 9, nine, ix
 10, ten
+
+# Food and drink
+french fries, fries, french fry
+potato chips, crisps
+candy, sweets, confectionery
+cookie, biscuit
+soft serve, ice cream cone
+eggplant, aubergine
+zucchini, courgette
+cilantro, coriander
+chickpea, garbanzo, garbanzo bean
+green onion, scallion, spring onion
+bell pepper, capsicum, sweet pepper
+shrimp, prawn
+beet, beetroot, sugar beet
+peanut, groundnut
+cassava, manioc, yuca
+sorghum, milo
+rapeseed, canola
+sugarcane, sugar cane
+ground beef, minced beef, hamburger meat
+hot dog, frankfurter
+mayonnaise, mayo
+oatmeal, porridge
+chicken, poultry
+pork, pig meat
+whisky, whiskey
+liquor, spirits, booze
+wine, vino
+beer, brew
+coffee, cup of coffee
+juice, fruit juice
+water, bottled water
+
+# Animals
+pig, hog, swine
+cattle, cow
+horse, equine
+donkey, burro
+goat, billy goat
+sheep, lamb
+killer whale, orca
+bison, american buffalo
+cougar, mountain lion, puma
+panda, giant panda
+chimpanzee, chimp
+orangutan, orang utan
+gorilla, silverback
+elephant, jumbo
+snake, serpent
+spider, arachnid
+mosquito, mosquitoes, skeeter
+ostrich, common ostrich
+
+# Places and geography
+mountain, mt, peak
+river, waterway
+desert, wasteland
+tunnel, underpass
+bridge, overpass
+skyscraper, high rise
+museum, gallery
+library, libraries
+university, univ, uni
+college, coll
+airport, intl airport, international airport
+island, isle
+national park, natl park
+road, highway
+station, terminal
+city, town
+country, nation
+stadium, arena
+
+# Health and body
+heart attack, myocardial infarction, cardiac arrest
+heart disease, cardiovascular disease, cardiac disease
+high blood pressure, hypertension
+stroke, cerebrovascular disease
+cancer, carcinoma, tumor, tumour
+diabetes, diabetic
+kidney disease, renal disease
+liver disease, cirrhosis
+obesity, overweight
+tuberculosis, tb
+covid, covid 19, coronavirus
+lung, pulmonary
+skull, cranium
+collarbone, clavicle
+shoulder blade, scapula
+thighbone, thigh bone, femur
+shinbone, shin bone, tibia
+kneecap, knee cap, patella
+breastbone, sternum
+backbone, spine, vertebrae
+jawbone, jaw, mandible
+butt, buttocks, glutes
+calf muscle, calves
+fear of heights, acrophobia
+fear of spiders, arachnophobia
+fear of flying, aviophobia
+
+# Technology and science
+phone, telephone, smartphone
+computer, pc
+laptop, notebook computer
+internet, world wide web
+artificial intelligence, ai
+printing press, printer
+engine, motor
+electricity, electric power
+vaccine, vaccination, inoculation
+antibiotic, penicillin
+semiconductor, microchip, computer chip
+glasses, spectacles, eyeglasses
+steam engine, steam power
+gasoline, petrol
+crude oil, petroleum
+natural gas, methane
+iron ore, ore
+sulfur, sulphur
+cesium, caesium
+
+# Business and everyday
+bank, banking group
+stock exchange, exchange, bourse
+store, shop
+clothing, clothes, apparel
+shoes, footwear, sneakers
+furniture, furnishings
+makeup, cosmetics
+medicine, drugs, pharmaceuticals
+toilet paper, bathroom tissue
+trash bags, garbage bags
+diaper, nappy
+laundry detergent, washing powder
+paper towel, kitchen roll
+dollar, buck
+pound, sterling, quid
+
+# Media and games
+video game, videogame
+television show, tv show, tv series
+song, track, single
+album, record, lp
+musical, broadway show
+comic, comic book, manga
+novel, book
+bible, holy bible
+quran, koran

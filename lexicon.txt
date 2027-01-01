@@ -1,0 +1,43 @@
+# Words that count as each other. One group per line; the first is the standard form.
+soda, pop, soft drink, soft drinks, fizzy drink
+movie, film, picture
+tv, television
+car, automobile, auto
+airplane, plane, aeroplane
+bicycle, bike
+corn, maize
+soy, soya, soybean, soybeans
+yogurt, yoghurt
+donut, doughnut
+hamburger, burger
+ketchup, catsup
+hippopotamus, hippo
+rhinoceros, rhino
+crocodile, croc
+alligator, gator
+rabbit, bunny
+dog, canine
+cat, feline
+influenza, flu
+doctor, dr
+brothers, bros
+company, co
+corporation, corp
+aluminum, aluminium
+color, colour
+theater, theatre
+center, centre
+harbor, harbour
+gray, grey
+defense, defence
+cellphone, cell phone, mobile phone
+football club, fc
+2, two, ii
+3, three, iii
+4, four, iv
+5, five
+6, six
+7, seven, vii
+8, eight, viii
+9, nine, ix
+10, ten

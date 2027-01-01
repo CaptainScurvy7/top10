@@ -66,7 +66,39 @@ const FILLER = new Set("the of city state republic national park mount lake rive
 const QUALIFIERS = new Set("new north south east west northern southern eastern western central upper lower little equatorial sweet diet zero cherry vanilla light".split(" "));
 // Too general to count as an answer on their own.
 const GENERIC = new Set([...FILLER, ...QUALIFIERS, ..."saint san santa los las fort port united states kingdom great grand tower bridge sea ocean world museum university sr jr".split(" ")]);
-const words = s => s.replace(/\+/g," plus ").replace(/#/g," sharp ").replace(/\b(ab|a|b|o)[-−](?![a-z0-9])/gi,"$1 minus ").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/&/g," and ").replace(/['’.]/g,"")
+// Synonyms from lexicon.txt, applied to guesses and answers alike.
+let SYNONYMS=[];
+function readLexicon(text){
+  for(const line of text.split("\n")){
+    if(line.startsWith("#")) continue;
+    const [main,...others]=line.split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
+    others.forEach(o=>SYNONYMS.push([o,main]));
+  }
+  SYNONYMS.sort((a,b)=>b[0].length-a[0].length); // longest phrases first
+}
+const words = s => {
+  let t=" "+plainWords(s).join(" ")+" ";
+  for(const [from,to] of SYNONYMS) t=t.split(" "+from+" ").join(" "+to+" ");
+  return t.trim().split(" ");
+};
+// How many answers on the sheet use each word.
+const USES=new Map(), SEEN=new Set();
+const bare = a => a.replace(/\(.*?\)/g,"").split(",")[0];
+function learn(answer){
+  if(SEEN.has(answer)) return; SEEN.add(answer);
+  new Set(words(bare(answer))).forEach(w=>USES.set(w,(USES.get(w)||0)+1));
+}
+// One distinctive word is enough ("Khalifa"). A series name before a colon is not ("Avengers").
+function keyword(g, entries){
+  if(g.length!==1 || g[0].length<5 || GENERIC.has(g[0]) || KNOWN.has(g[0])) return [];
+  return entries.filter(e=>{
+    const parts=bare(e.answer).split(":"), all=words(bare(e.answer));
+    if(all.some(w=>QUALIFIERS.has(w))) return false;
+    const tail=words(parts[parts.length-1]), series=parts.length>1 ? words(parts[0]) : [];
+    return tail.some(x=>!series.includes(x) && USES.get(x)===1 && typo(g,[x]));
+  });
+}
+const plainWords = s => s.replace(/\+/g," plus ").replace(/#/g," sharp ").replace(/\b(ab|a|b|o)[-−](?![a-z0-9])/gi,"$1 minus ").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/&/g," and ").replace(/['’.]/g,"")
   .replace(/[^a-z0-9]+/g," ").trim().split(" ").map(w=>w==="st"?"saint":w==="mt"?"mount":w).filter((w,i,a)=>w!=="the" || a.length===1);
 
 // Number of added, dropped, changed or swapped letters between two strings.
@@ -225,6 +257,8 @@ function findMatch(guess, entries, found, acronyms=[]){
   // "Carolina" fits both North and South: ask which, with no strike.
   const ends=entries.filter(e=>!found.includes(id(e)) && names(e).some(n=>n.length>g.length && n.slice(-g.length).join("")===joined));
   if(ends.length>1 && !g.every(w=>GENERIC.has(w))) return {vague:true};
+  const key=keyword(g,entries);
+  if(key.length===1) return key[0];
   // Part of a longer answer ("Avengers" for "Avengers: Endgame"): give a hint instead of a strike.
   const hits=entries.filter(holds);
   if(hits.length) return hits.every(e=>found.includes(id(e))) ? hits[0] : {vague:true};
@@ -276,5 +310,5 @@ $("form").onsubmit=ev=>{ev.preventDefault();const raw=$("guess").value.trim(),g=
 $("giveup").onclick=()=>{state.over=true;save();finishTime();render();if(daily)leaderboard()};$("back").onclick=home;$("daily").onclick=()=>{const date=today();open(dailyList(date),date)};$("pick").onclick=picker;$("again").onclick=()=>playRandom(list.category);$("nameform").onsubmit=ev=>{ev.preventDefault();const name=$("name").value.trim();if(!name||$("post").disabled)return;leaderboard({date:daily,list_id:list.list_id,player:playerId(),name,found:state.found.length,strikes:state.strikes,seconds:state.seconds||1})};
 $("share").onclick=()=>{const grid=entries().map(e=>state.found.includes(id(e))?"🟩":"⬛").join(""),text="Top 10 · "+(daily?"Daily "+daily:list.category)+"\n"+grid+"\n"+state.found.length+"/"+entries().length+", strikes: "+state.strikes,fail=()=>{$("msg").textContent=text};try{navigator.clipboard.writeText(text).then(()=>{$("msg").textContent="Copied"},fail)}catch(e){fail()}};
 function parseCSV(text){const out=[[]];let cell="",q=false;for(let i=0;i<text.length;i++){const c=text[i];if(q){if(c==='"'){if(text[i+1]==='"'){cell+='"';i++}else q=false}else cell+=c}else if(c==='"')q=true;else if(c===","){out.at(-1).push(cell);cell=""}else if(c==='\n'){out.at(-1).push(cell);cell="";out.push([])}else if(c!=='\r')cell+=c}out.at(-1).push(cell);const [head,...body]=out.filter(r=>r.some(v=>v.trim())),keys=head.map(h=>h.trim().toLowerCase().replace(/^list[ _]title$/,"title").replace(/ /g,"_"));return body.map(r=>Object.fromEntries(keys.map((k,i)=>[k,(r[i]||"").trim()]))) }
-async function start(){try{const get=async u=>{const r=await fetch(u);if(!r.ok)throw 0;return parseCSV(await r.text())},[l,e]=await Promise.all([get(LISTS_CSV_URL),get(ENTRIES_CSV_URL)]),filled=e.map(r=>({...r,answer:r.answer||r.item||""})).filter(r=>r.answer),usable=l.filter(x=>x.category&&filled.some(r=>r.list_id===x.list_id));if(!usable.length)throw 0;LISTS=usable;ENTRIES=filled;live=true;filled.forEach(r=>KNOWN.add(words(r.answer.replace(/\(.*?\)/g,"").split(",")[0]).join("")));readAliases(await fetch("aliases.txt").then(r=>r.ok?r.text():"").catch(()=>""));ACRONYMS=(await get(SHEET+"Acronyms").catch(()=>[])).filter(r=>r.acronym&&r.full_name&&r.type);$("note").hidden=true}catch(e){$("note").textContent="Couldn't load the sheet. Showing sample lists."}home();$("modes").hidden=false}start();
+async function start(){try{const get=async u=>{const r=await fetch(u);if(!r.ok)throw 0;return parseCSV(await r.text())},[l,e]=await Promise.all([get(LISTS_CSV_URL),get(ENTRIES_CSV_URL)]),filled=e.map(r=>({...r,answer:r.answer||r.item||""})).filter(r=>r.answer),usable=l.filter(x=>x.category&&filled.some(r=>r.list_id===x.list_id));if(!usable.length)throw 0;LISTS=usable;ENTRIES=filled;live=true;readLexicon(await fetch("lexicon.txt").then(r=>r.ok?r.text():"").catch(()=>""));filled.forEach(r=>learn(r.answer));filled.forEach(r=>KNOWN.add(words(r.answer.replace(/\(.*?\)/g,"").split(",")[0]).join("")));readAliases(await fetch("aliases.txt").then(r=>r.ok?r.text():"").catch(()=>""));ACRONYMS=(await get(SHEET+"Acronyms").catch(()=>[])).filter(r=>r.acronym&&r.full_name&&r.type);$("note").hidden=true}catch(e){$("note").textContent="Couldn't load the sheet. Showing sample lists."}home();$("modes").hidden=false}start();
 </script></body></html>
